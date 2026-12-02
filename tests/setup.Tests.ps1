@@ -181,6 +181,73 @@ Describe 'Invoke-Kaisian' {
   }
 }
 
+Describe 'Invoke-WslSetup' {
+  BeforeEach {
+    $script:WslCommands = [System.Collections.Generic.List[object]]::new()
+    $script:SetupFixture = Join-Path $PSScriptRoot '..' 'setup.sh'
+    $script:LinuxSetupPath = '/mnt/c/Users/使用者/Temporary Files/kaisian setup.sh'
+    $script:DownloadedSetupPath = $null
+    $script:DownloadedUrl = $null
+    $script:DownloadedFileWasPresent = $false
+    $script:HandoffTransferred = $false
+    $script:DownloadTampered = $false
+    $script:SetupCommandExit = 0
+
+    Mock Invoke-WebRequest {
+      $script:DownloadedUrl = $Uri
+      $script:DownloadedSetupPath = $OutFile
+      if ($script:DownloadTampered) {
+        [System.IO.File]::WriteAllBytes($OutFile, [byte[]]@(1, 2, 3))
+      } else {
+        [System.IO.File]::Copy($script:SetupFixture, $OutFile, $true)
+      }
+    }
+    Mock Invoke-WslCommand {
+      $script:WslCommands.Add([string[]]$Arguments)
+      if ($Arguments -contains 'wslpath') {
+        $script:DownloadedFileWasPresent = Test-Path -LiteralPath $script:DownloadedSetupPath
+        $script:LinuxSetupPath
+        $global:LASTEXITCODE = 0
+      } else {
+        $script:HandoffTransferred = $true
+        $global:LASTEXITCODE = $script:SetupCommandExit
+      }
+    }
+  }
+
+  It 'refuses to hand off a file with a mismatched SHA-256' {
+    $script:DownloadTampered = $true
+    Invoke-WslSetup -DistroName 'Ubuntu' -Arguments @('--yes')
+
+    $LASTEXITCODE | Should -Be 1
+    $script:WslCommands.Count | Should -Be 0
+    Test-Path -LiteralPath $script:DownloadedSetupPath | Should -BeFalse
+  }
+
+  It 'transfers the verified file with the original argument vector and preserves success' {
+    $forwarded = @('--yes', '--prompt', 'hello world', '--lang', 'zh-TW')
+    Invoke-WslSetup -DistroName 'Ubuntu' -Arguments $forwarded
+
+    $LASTEXITCODE | Should -Be 0
+    $script:DownloadedUrl | Should -Be 'https://raw.githubusercontent.com/taiansu/kaisian/464ef976381621159f8e654d35074149aadd97dc/setup.sh'
+    $script:DownloadedFileWasPresent | Should -BeTrue
+    $script:HandoffTransferred | Should -BeTrue
+    $script:WslCommands.Count | Should -Be 2
+    $script:WslCommands[0] | Should -Be @('-d', 'Ubuntu', '--exec', 'wslpath', '-u', $script:DownloadedSetupPath)
+    $script:WslCommands[1] | Should -Be (@('-d', 'Ubuntu', '--exec', '/bin/bash', $script:LinuxSetupPath) + $forwarded)
+    Test-Path -LiteralPath $script:DownloadedSetupPath | Should -BeFalse
+  }
+
+  It 'preserves the setup process exit code after cleaning up the file' {
+    $script:SetupCommandExit = 7
+    Invoke-WslSetup -DistroName 'Ubuntu' -Arguments @('--yes')
+
+    $LASTEXITCODE | Should -Be 7
+    $script:HandoffTransferred | Should -BeTrue
+    Test-Path -LiteralPath $script:DownloadedSetupPath | Should -BeFalse
+  }
+}
+
 Describe 'script parameters' {
   It 'binds named options and collects everything after -- through setup.ps1 itself' {
     $setupPath = Join-Path $PSScriptRoot '..' 'setup.ps1'

@@ -5,8 +5,9 @@ tools, programming languages, and optional AI CLIs.
 
 ## Get your setup
 
-Visit [kaisian.phx.tw](https://kaisian.phx.tw) to choose what to install and
-copy a ready-to-run setup command. For example:
+Visit [kaisian.phx.tw](https://kaisian.phx.tw) to choose what to install. On macOS,
+copy the generated shell command; on Windows, follow the file download steps below.
+macOS example:
 
 ```sh
 curl -fsSL https://kaisian.phx.tw | bash -s -- --yes --prompt prompt-pure --font font-sauce-code-pro-nerd-font --brew ripgrep,fzf --langs python,node --lang en
@@ -24,16 +25,22 @@ Homebrew's formula prefix; you do not need to load `brew shellenv` first.
 
 ## Windows 11 and WSL
 
-On this test branch, run the following in Windows PowerShell 5.1 or PowerShell 7
-to preview the matching WSL installer **and dotfiles branch**, without relying
-on the production Worker's `/win` route:
+In the Windows tab:
 
-```powershell
-$base = 'https://raw.githubusercontent.com/taiansu/kaisian/test/windows'
-$env:KAISIAN_SETUP_URL = "$base/setup.sh"
-$kaisian = [scriptblock]::Create((Invoke-RestMethod "$base/setup.ps1"))
-& $kaisian -Distro Ubuntu -KeepDefaultTerminal -SkipTerminalUpgrade -- --dry-run --yes --ref feature/wsl-compat --multiline false --show-time true --langs node --agents 'codex,pi' --lang en
-```
+1. Download the named `kaisian-windows-….ps1` file with the browser and review it
+   as plain text. Downloading it does not run it.
+2. Open PowerShell in the download folder and run the `Get-FileHash` command shown
+   on the page. Compare the **full 64 hexadecimal digits** with the release SHA-256.
+   A match identifies the published bytes; it is not a code signature or security verdict.
+3. Only after verification and review, use the generated **local file** command.
+   It starts with `.\kaisian-windows-…ps1`, accepts your chosen Windows options,
+   then `--` and the WSL options. To preview first, change `-- --yes` to
+   `-- --dry-run --yes`; to target an existing `Ubuntu-24.04`, put
+   `-Distro Ubuntu-24.04` before the separator.
+
+The test installer is unsigned. If Defender, SmartScreen, or your organization's
+execution policy blocks it, **stop** and retain the detection details for review.
+Do not restore a quarantined copy or relax security settings to continue.
 
 `setup.ps1` prepares Windows, then runs `setup.sh` inside WSL with every argument
 after `--`; quote comma lists, since PowerShell turns bare `a,b` into an array.
@@ -51,7 +58,9 @@ Review both scripts before running them. In order, `setup.ps1`:
    sets the distribution profile's `font.face`; `settings.json` is never edited.
 6. Makes Windows Terminal the default terminal application
    (`HKCU\Console\%%Startup`).
-7. Runs `setup.sh` in WSL and stops on failure.
+7. Downloads the release-pinned `setup.sh` to disk, checks its SHA-256, and only
+   on a match runs the file in WSL. Fetch, verification, or execution failure
+   stops the setup before the Terminal upgrade.
 8. Upgrades a Windows Terminal that was already installed. This runs last because
    the upgrade can close the window running the script.
 
@@ -66,7 +75,8 @@ Review both scripts before running them. In order, `setup.ps1`:
 `setup.ps1` reads `--lang` and `--dry-run` from the forwarded arguments; a dry run
 reports the Windows steps without performing them and still forwards `--dry-run`.
 The script sets `$LASTEXITCODE` instead of calling `exit`, so failures keep the
-window open. `KAISIAN_SETUP_URL` overrides the `setup.sh` source.
+window open. The Linux installer URL and expected hash are part of the release,
+not environment overrides. Network access is still needed for bootstrap and selected packages.
 PowerShell options (including the optional `-NerdFont` / `-FontFamily` pair)
 go **before** `--`; Linux installer options go **after** it. Remove `--dry-run`
 to apply the choices. If the first run installs Ubuntu, create the Linux user
@@ -330,7 +340,10 @@ For prompt-option releases, publish the updated dotfiles `kaisian` branch and
 matching two-part preview metadata before deploying the new page; otherwise the
 released shell layouts will not read the generated prompt preferences.
 
-Local preview (Python 3):
+For a pinned test deployment the page can specify the dotfiles commit via
+`<meta name="kaisian-dotfiles-ref" content="…">` (full 40-digit hexadecimal Git SHA).
+
+Local static UI preview (Python 3; macOS command generator only):
 
 ```sh
 python3 -m http.server 8765 --directory web
@@ -357,8 +370,10 @@ bun x wrangler dev
 bun x wrangler deploy
 ```
 
-`wrangler.jsonc` imports HTML and SVG as text and declares `kaisian.phx.tw` as a Workers
-Custom Domain. `wrangler deploy` deploys the Worker and binds that domain; the
+`wrangler.jsonc` imports HTML and SVG as text and `setup.ps1` as **binary data**
+to preserve the exact download bytes. Use `wrangler dev` for the full Windows
+download flow. The config declares `kaisian.phx.tw` as a Workers Custom Domain;
+`wrangler deploy` deploys the Worker and binds that domain. The
 logged-in Cloudflare account must own the `phx.tw` zone.
 The page loads the GA4 Google tag with measurement ID `G-B6SP0HZDEN` from its
 HTML `<head>`. It does not install a Google Tag Manager container.
@@ -370,7 +385,9 @@ keep automatic snippet injection disabled for this site to avoid duplicate page 
 `/favicon.svg` and `/favicon.ico` both return the site's SVG mark with
 `image/svg+xml`, regardless of the `Accept` header. These image routes are handled
 before content negotiation so browser icon requests never redirect to the installer.
-`/win` redirects to `setup.ps1`. For the remaining paths, requests whose `Accept` header includes `text/html` receive the page;
+`/downloads/windows.json` identifies the release file and its SHA-256.
+`/downloads/<filename>` downloads the file; `?view=1` displays its source.
+The old `/win` launcher is retired (HTTP 410). For remaining paths, requests whose `Accept` header includes `text/html` receive the page;
 other requests receive a 302 redirect to
 `https://raw.githubusercontent.com/taiansu/kaisian/main/setup.sh`.
 The local fixture is for the Python preview and is not served by the Worker.

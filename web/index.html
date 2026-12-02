@@ -508,6 +508,51 @@
       color: #e88a80;
       margin-top: 6px;
     }
+    .windows-download-panel {
+      margin: 0 0 32px;
+      padding: 20px 24px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+    }
+    .windows-download-panel h2,
+    .windows-download-panel h3 {
+      margin: 0 0 8px;
+      font-weight: 500;
+    }
+    .windows-download-panel h2 { font-size: 22px; }
+    .windows-download-panel h3 { margin-top: 18px; font-size: 17px; }
+    .windows-download-panel p { margin: 8px 0; }
+    .windows-download-panel a {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+    .windows-download-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 20px;
+      margin: 12px 0;
+    }
+    .windows-download-panel code,
+    .windows-download-panel pre {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .windows-download-panel pre {
+      margin: 8px 0;
+      padding: 12px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    #windows-download-status {
+      color: var(--muted);
+      font-size: 14px;
+    }
+    @media (max-width: 768px) {
+      .windows-download-panel { padding: 16px; }
+    }
     .command-panel {
       background: var(--panel);
       border: 1px solid var(--line);
@@ -710,6 +755,23 @@
       <p id="intro"></p>
     </div>
 
+    <section id="windows-download" class="windows-download-panel" aria-labelledby="windows-download-title" hidden>
+      <h2 id="windows-download-title"></h2>
+      <p id="windows-download-intro"></p>
+      <p id="windows-download-status" role="status"></p>
+      <div id="windows-download-ready" hidden>
+        <div class="windows-download-links">
+          <a id="windows-download-link" download></a>
+          <a id="windows-source-link"></a>
+        </div>
+        <h3 id="windows-checksum-heading"></h3>
+        <p id="windows-checksum-instruction"></p>
+        <pre><code id="windows-checksum-command"></code></pre>
+        <p><strong id="windows-expected-hash-label"></strong><br><code id="windows-expected-hash"></code></p>
+        <h3 id="windows-review-heading"></h3>
+        <p id="windows-review-text"></p>
+      </div>
+    </section>
     <p id="status" role="status"></p>
 
     <div id="preview-container" class="preview-container" hidden>
@@ -752,9 +814,14 @@
     const REMOTE_MANIFEST_URL = "https://raw.githubusercontent.com/taiansu/dotfiles/kaisian/.kaisian.json";
     const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
     const IS_LOCAL = LOCAL_HOSTS.has(location.hostname);
+    const DOTFILES_REF_META = document.querySelector('meta[name="kaisian-dotfiles-ref"]');
+    const DOTFILES_REF = DOTFILES_REF_META?.content ?? null;
+    const INVALID_DOTFILES_REF = DOTFILES_REF_META !== null && !/^[0-9a-fA-F]{40}$/.test(DOTFILES_REF);
     const DEFAULT_MANIFEST_URL = IS_LOCAL
       ? "fixtures/manifest.json"
-      : REMOTE_MANIFEST_URL;
+      : DOTFILES_REF_META
+        ? `https://raw.githubusercontent.com/taiansu/dotfiles/${encodeURIComponent(DOTFILES_REF)}/.kaisian.json`
+        : REMOTE_MANIFEST_URL;
     const FIXED_LANGS = [
       { value: "python", label: "python" },
       { value: "node", label: "node" },
@@ -785,6 +852,8 @@
     const CUSTOM_TOOL_NAME = /^[a-z0-9][a-z0-9._@+-]*$/;
     const PUA_REGEX = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFF}]/u;
     const PUA_GLOBAL_REGEX = /([\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFF}]+)/gu;
+    const WINDOWS_DOWNLOAD_SHA256 = /^[0-9a-f]{64}$/;
+    const UNSAFE_PS_FONT_FAMILY = /[\u0000-\u001f\u007f-\u009f\u2018-\u201f\u2028\u2029]/u;
 
     const messages = {
       en: {
@@ -836,9 +905,22 @@
         commandTitle: "CURL",
         commandTitleWindows: "POWERSHELL",
         commandLabel: "Run this command in Terminal:",
-        commandLabelWindows: "Run this command in PowerShell on Windows 11:",
+        commandLabelWindows: "After verification, run in the download folder:",
         notice: "Review the <a href=\"https://github.com/taiansu/kaisian/blob/main/setup.sh\" target=\"_blank\" rel=\"noopener\">[installer]</a> before running it.",
-        noticeWindows: "Review <a href=\"https://github.com/taiansu/kaisian/blob/main/setup.ps1\" target=\"_blank\" rel=\"noopener\">[setup.ps1]</a> and <a href=\"https://github.com/taiansu/kaisian/blob/main/setup.sh\" target=\"_blank\" rel=\"noopener\">[setup.sh]</a> before running them. Requires Windows 11.",
+        noticeWindows: "This command uses the local file you reviewed. Requires Windows 11.",
+        windowsDownloadTitle: "Download and verify the Windows installer",
+        windowsDownloadIntro: "Download the installer file first, then verify its SHA-256 and review the plain-text source before running it.",
+        windowsDownloadLoading: "Loading the release filename and checksum…",
+        windowsDownloadReady: "Download details are available. Verify the file before running it.",
+        windowsDownloadError: "Could not load valid download details. The Windows preview and command are unavailable; reload to try again.",
+        windowsDownloadLink: "Download",
+        windowsSourceLink: "Review plain-text installer",
+        windowsChecksumHeading: "Verify the downloaded file",
+        windowsChecksumInstruction: "In PowerShell, from the folder containing the downloaded file, run Get-FileHash and compare its Hash value exactly with the full expected SHA-256 below:",
+        windowsExpectedHash: "Expected SHA-256",
+        windowsReviewHeading: "Review and security",
+        windowsReviewText: "This test file is unsigned. A matching SHA-256 confirms the release bytes, not that they are safe. If Defender, SmartScreen, or your execution policy blocks the file, stop and report the detection. Do not restore quarantined items or change security settings.",
+        invalidWindowsFontFamily: "This font family contains a PowerShell quote delimiter or control character that cannot be represented safely. Choose another font before generating a command.",
         selectGroupPrompt: "Select at least one dotfile group to generate an install command.",
         copy: "[ COPY ]",
         copied: "[ COPIED ]",
@@ -895,9 +977,22 @@
         commandTitle: "CURL",
         commandTitleWindows: "POWERSHELL",
         commandLabel: "在終端機執行這行指令：",
-        commandLabelWindows: "在 Windows 11 的 PowerShell 執行這行指令：",
+        commandLabelWindows: "驗證通過後，在下載資料夾的 PowerShell 執行：",
         notice: "執行前請先檢閱<a href=\"https://github.com/taiansu/kaisian/blob/main/setup.sh\" target=\"_blank\" rel=\"noopener\">[安裝程式]</a>。",
-        noticeWindows: "執行前請先檢閱<a href=\"https://github.com/taiansu/kaisian/blob/main/setup.ps1\" target=\"_blank\" rel=\"noopener\">[setup.ps1]</a>與<a href=\"https://github.com/taiansu/kaisian/blob/main/setup.sh\" target=\"_blank\" rel=\"noopener\">[setup.sh]</a>。需要 Windows 11。",
+        noticeWindows: "這行指令只啟動你已檢閱的本機檔案。需要 Windows 11。",
+        windowsDownloadTitle: "下載並驗證 Windows 安裝程式",
+        windowsDownloadIntro: "請先下載安裝程式檔案，再核對 SHA-256，並檢閱純文字原始碼後才執行。",
+        windowsDownloadLoading: "正在載入版本檔名與 SHA-256…",
+        windowsDownloadReady: "下載資訊已載入。執行前請先驗證檔案。",
+        windowsDownloadError: "無法載入有效的下載資訊，因此不會顯示 Windows 預覽或指令；請重新載入再試。",
+        windowsDownloadLink: "下載安裝程式",
+        windowsSourceLink: "檢閱純文字安裝程式",
+        windowsChecksumHeading: "驗證下載的檔案",
+        windowsChecksumInstruction: "在 PowerShell 中切換至下載檔案所在資料夾，執行 Get-FileHash，並將 Hash 值與下方完整的預期 SHA-256 逐字比對：",
+        windowsExpectedHash: "預期的 SHA-256",
+        windowsReviewHeading: "檢閱與安全性",
+        windowsReviewText: "此測試檔未簽章。SHA-256 相符只表示檔案與發布版本一致，不代表安全。若 Defender、SmartScreen 或執行原則封鎖檔案，請停止並回報偵測紀錄，不要還原隔離項目或變更安全設定。",
+        invalidWindowsFontFamily: "此字型名稱含有 PowerShell 引號分隔字元或控制字元，無法安全表示。請先選擇其他字型，再產生指令。",
         selectGroupPrompt: "請至少選取一個設定檔群組以產生安裝指令。",
         copy: "[ 複製 ]",
         copied: "[ 已複製 ]",
@@ -926,6 +1021,7 @@
       skipTerminalUpgrade: false,
       keepDefaultTerminal: false,
       error: false,
+      windowsDownload: { status: "idle", data: null },
     };
 
     try {
@@ -1091,6 +1187,15 @@
       if (!Array.isArray(defaults) || defaults.some(name => !data.groups.some(group => group.name === name))) throw new Error("Invalid default profile");
       if (data.groups.filter(group => group.kind === "prompt" && defaults.includes(group.name)).length > 1) throw new Error("Multiple default prompts");
       return { ...data, fonts: data.fonts ?? [], brew: (data.brew ?? []).filter(entry => !REQUIRED.has(entry.name)), features: data.features ?? [] };
+    }
+
+    function validateWindowsDownload(data) {
+      if (!data || typeof data !== "object" || Array.isArray(data)
+          || typeof data.sha256 !== "string" || data.sha256.length !== 64 || !WINDOWS_DOWNLOAD_SHA256.test(data.sha256)
+          || data.filename !== `kaisian-windows-${data.sha256.slice(0, 12)}.ps1`) {
+        throw new Error("Invalid Windows download metadata");
+      }
+      return { filename: data.filename, sha256: data.sha256 };
     }
 
     let fontsLoaded = false;
@@ -1719,11 +1824,19 @@
       if (agents.length) options.push(["--agents", agents.join(",")]);
       if (features.length) options.push(["--features", features.join(",")]);
       options.push(["--lang", state.lang]);
+      if (DOTFILES_REF_META) options.push(["--ref", DOTFILES_REF]);
 
       let command;
       if (isWindows()) {
-        const parts = ["& ([scriptblock]::Create((irm https://kaisian.phx.tw/win)))"];
         const font = platformFonts().find(f => f.cask === state.font);
+        if (font && UNSAFE_PS_FONT_FAMILY.test(font.family)) {
+          byId("command").value = text("invalidWindowsFontFamily");
+          byId("copy").disabled = true;
+          byId("copy-status").textContent = "";
+          resizeCommand();
+          return;
+        }
+        const parts = [`.\\${state.windowsDownload.data.filename}`];
         if (font) parts.push("-NerdFont", psArg(font.nerd_font), "-FontFamily", psArg(font.family));
         if (state.skipTerminalUpgrade) parts.push("-SkipTerminalUpgrade");
         if (state.keepDefaultTerminal) parts.push("-KeepDefaultTerminal");
@@ -1765,14 +1878,45 @@
         btn.setAttribute("aria-pressed", String(btn.dataset.platform === state.platform));
       });
       byId("status").textContent = state.error ? text("error") : state.manifest ? "" : text("loading");
-      byId("preview-container").hidden = !state.manifest;
-      byId("choices").hidden = !state.manifest;
-      byId("command-section").hidden = !state.manifest;
-      if (state.manifest) {
+      byId("windows-download").hidden = !isWindows();
+      byId("windows-download-title").textContent = text("windowsDownloadTitle");
+      byId("windows-download-intro").textContent = text("windowsDownloadIntro");
+      const windowsDownload = state.windowsDownload;
+      byId("windows-download-status").textContent =
+        windowsDownload.status === "error" ? text("windowsDownloadError")
+          : windowsDownload.status === "ready" ? text("windowsDownloadReady")
+            : text("windowsDownloadLoading");
+      byId("windows-download-ready").hidden = windowsDownload.status !== "ready";
+      if (windowsDownload.status === "ready") {
+        const { filename, sha256 } = windowsDownload.data;
+        byId("windows-download-link").href = `/downloads/${filename}`;
+        byId("windows-download-link").download = filename;
+        byId("windows-download-link").textContent = `${text("windowsDownloadLink")} ${filename}`;
+        byId("windows-source-link").href = `/downloads/${filename}?view=1`;
+        byId("windows-source-link").textContent = text("windowsSourceLink");
+        byId("windows-checksum-heading").textContent = text("windowsChecksumHeading");
+        byId("windows-checksum-instruction").textContent = text("windowsChecksumInstruction");
+        byId("windows-checksum-command").textContent = `Get-FileHash -Algorithm SHA256 -LiteralPath .\\${filename}`;
+        byId("windows-expected-hash-label").textContent = text("windowsExpectedHash");
+        byId("windows-expected-hash").textContent = sha256;
+        byId("windows-review-heading").textContent = text("windowsReviewHeading");
+        byId("windows-review-text").textContent = text("windowsReviewText");
+      }
+      const setupReady = Boolean(state.manifest) && !state.error
+        && (!isWindows() || windowsDownload.status === "ready");
+      byId("preview-container").hidden = !setupReady;
+      byId("choices").hidden = !setupReady;
+      byId("command-section").hidden = !setupReady;
+      if (setupReady) {
         loadGoogleFonts(state.manifest.fonts);
         renderPreview();
         renderSections();
         buildCommand();
+      } else {
+        byId("command").value = "";
+        byId("copy").disabled = true;
+        byId("copy-status").textContent = "";
+        resizeCommand();
       }
     }
 
@@ -1792,8 +1936,50 @@
         state.platform = btn.dataset.platform;
         try { localStorage.setItem("kaisian-platform", state.platform); } catch { /* Keep in-memory */ }
         render();
+        if (state.platform === "windows") loadWindowsDownloadMetadata();
       });
     });
+    async function loadWindowsDownloadMetadata() {
+      if (state.windowsDownload.status !== "idle") return;
+      state.windowsDownload.status = "loading";
+      render();
+      try {
+        const response = await fetch("/downloads/windows.json", { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        state.windowsDownload.data = validateWindowsDownload(await response.json());
+        state.windowsDownload.status = "ready";
+      } catch {
+        state.windowsDownload.data = null;
+        state.windowsDownload.status = "error";
+      }
+      render();
+    }
+
+    async function loadManifest() {
+      render();
+      if (isWindows()) loadWindowsDownloadMetadata();
+      try {
+        if (INVALID_DOTFILES_REF) throw new Error("Invalid dotfiles ref");
+        const manifestOverride = new URLSearchParams(location.search).get("manifest");
+        const url = DOTFILES_REF_META ? DEFAULT_MANIFEST_URL : (manifestOverride || DEFAULT_MANIFEST_URL);
+        const response = await fetch(url, IS_LOCAL ? { cache: "no-store" } : undefined);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        state.manifest = validateManifest(await response.json());
+        const prompts = (state.manifest.groups ?? []).filter(g => g.kind === "prompt");
+        const defaultPrompt = (state.manifest.profiles?.default ?? []).find(name => prompts.some(p => p.name === name)) || prompts[0]?.name || "";
+        state.prompt = defaultPrompt;
+        state.fontByPlatform.windows = state.manifest.fonts.find(font => font.nerd_font)?.cask || "";
+        const forcedBrew = getForcedBrew();
+        state.brew = new Set(
+          (state.manifest.brew ?? [])
+            .map(entry => entry.name)
+            .filter(name => !forcedBrew.has(name))
+        );
+      } catch {
+        state.error = true;
+      }
+      render();
+    }
     byId("choices").addEventListener("submit", event => event.preventDefault());
     byId("copy").addEventListener("click", async () => {
       gtag('event', 'copy_command_click');
@@ -1810,30 +1996,6 @@
     });
 
     window.addEventListener("resize", resizeCommand);
-
-    async function loadManifest() {
-      render();
-      try {
-        const url = new URLSearchParams(location.search).get("manifest") || DEFAULT_MANIFEST_URL;
-        const response = await fetch(url, IS_LOCAL ? { cache: "no-store" } : undefined);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        state.manifest = validateManifest(await response.json());
-
-        const prompts = (state.manifest.groups ?? []).filter(g => g.kind === "prompt");
-        const defaultPrompt = (state.manifest.profiles?.default ?? []).find(name => prompts.some(p => p.name === name)) || prompts[0]?.name || "";
-        state.prompt = defaultPrompt;
-        state.fontByPlatform.windows = state.manifest.fonts.find(font => font.nerd_font)?.cask || "";
-        const forcedBrew = getForcedBrew();
-        state.brew = new Set(
-          (state.manifest.brew ?? [])
-            .map(entry => entry.name)
-            .filter(name => !forcedBrew.has(name))
-        );
-      } catch {
-        state.error = true;
-      }
-      render();
-    }
 
     loadManifest();
   </script>

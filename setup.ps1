@@ -1,7 +1,7 @@
-# kaisian for Windows 11: prepares the Windows side (WSL, font, Windows Terminal),
-# then runs setup.sh inside WSL with every argument given after `--`.
+﻿# kaisian for Windows 11: prepares the Windows side (WSL, font, Windows Terminal),
+# then runs a verified setup.sh file inside WSL with every argument after `--`.
 #
-#   & ([scriptblock]::Create((irm https://kaisian.phx.tw/win))) -NerdFont SourceCodePro -FontFamily 'SauceCodePro NFM' -- --yes --lang en
+#   .\kaisian-windows-<hash>.ps1 -NerdFont SourceCodePro -FontFamily 'SauceCodePro NFM' -- --yes --lang en
 #
 # Runs under Windows PowerShell 5.1 and PowerShell 7. It never calls `exit`, so a
 # failure does not close the window that ran it; $LASTEXITCODE carries the result.
@@ -18,7 +18,8 @@ param(
 
 Set-StrictMode -Version 2.0
 
-$script:KaisianSetupUrl = 'https://kaisian.phx.tw'
+$script:KaisianSetupUrl = 'https://raw.githubusercontent.com/taiansu/kaisian/464ef976381621159f8e654d35074149aadd97dc/setup.sh'
+$script:KaisianSetupSha256 = '4103559f75b37ff7bfcac85007c93e5a214146b5b95198409230d3adf3f76fe8'
 $script:MinimumWindowsBuild = 22000
 $script:NerdFontsDownloadBase = 'https://github.com/ryanoasis/nerd-fonts/releases/latest/download'
 # Windows Terminal derives dynamic WSL profile GUIDs from this namespace:
@@ -56,7 +57,9 @@ $script:Messages = @{
     default_terminal_set = 'Windows Terminal is now the default terminal application.'
     default_terminal_failed = 'Setting the default terminal failed: {0}'
     running_setup = 'Running kaisian inside WSL ({0})...'
-    setup_failed = 'kaisian failed inside WSL (exit code {0}); Windows Terminal was not upgraded.'
+    setup_hash_mismatch = 'Stopped: the downloaded setup.sh does not match the release SHA-256. It was not run.'
+    invalid_wsl_path = 'Stopped: WSL could not translate the verified installer path.'
+    setup_failed = 'Setup did not complete (exit code {0}); Windows Terminal was not upgraded.'
     would_upgrade_terminal = 'Would upgrade Windows Terminal with winget as the last step.'
     upgrade_may_close = 'Setup has finished. Upgrading Windows Terminal now may close this window.'
     upgrading_terminal = 'Upgrading Windows Terminal...'
@@ -86,7 +89,9 @@ $script:Messages = @{
     default_terminal_set = 'Windows Terminal 已設為預設終端機應用程式。'
     default_terminal_failed = '設定預設終端機失敗：{0}'
     running_setup = '正在 WSL（{0}）中執行 kaisian…'
-    setup_failed = 'kaisian 在 WSL 中執行失敗（結束代碼 {0}）；未升級 Windows Terminal。'
+    setup_hash_mismatch = '已停止：下載的 setup.sh 與此版本的 SHA-256 不符，未執行。'
+    invalid_wsl_path = '已停止：WSL 無法轉換已驗證的安裝檔路徑。'
+    setup_failed = 'kaisian 設定未完成（結束代碼 {0}）；未升級 Windows Terminal。'
     would_upgrade_terminal = '最後一步將會用 winget 升級 Windows Terminal。'
     upgrade_may_close = '安裝已完成。現在升級 Windows Terminal 可能會關閉這個視窗。'
     upgrading_terminal = '正在升級 Windows Terminal…'
@@ -267,14 +272,56 @@ function Set-DefaultTerminal {
   Set-ItemProperty -LiteralPath $key -Name 'DelegationTerminal' -Value $script:DelegationTerminal
 }
 
-# Runs setup.sh in WSL. --exec skips the login shell, so each argument reaches
-# bash as its own argv entry. The bash script holds no quotes because Windows
-# PowerShell 5.1 mangles embedded quotes in native arguments; an empty IFS and
-# set -f keep the unquoted expansions from splitting or globbing.
+# Native commands run through an argv array, never a shell command string.
+function Invoke-WslCommand {
+  param([string[]]$Arguments)
+  & wsl.exe @Arguments
+}
+
+# Downloads a complete setup.sh to disk, verifies the pinned digest, translates
+# the Windows path using this distro's mount configuration, then executes that
+# file directly. Capturing wslpath as UTF-8 keeps non-ASCII temp paths intact on
+# Windows PowerShell 5.1; splatting keeps paths and forwarded arguments distinct.
 function Invoke-WslSetup {
-  param([string]$DistroName, [string]$Url, [string[]]$Arguments)
-  $bashScript = 'set -f -o pipefail; IFS=; curl -fsSL $0 | bash -s -- $@'
-  & wsl.exe -d $DistroName --exec bash -c $bashScript $Url @Arguments
+  param([string]$DistroName, [string[]]$Arguments)
+  $ErrorActionPreference = 'Stop'
+  $tempDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ('kaisian-setup-' + [guid]::NewGuid().ToString('N'))
+  $setupFile = Join-Path $tempDirectory 'setup.sh'
+  $setupExitCode = 1
+  $global:LASTEXITCODE = 1
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    New-Item -ItemType Directory -Path $tempDirectory | Out-Null
+    Invoke-WebRequest -Uri $script:KaisianSetupUrl -OutFile $setupFile -UseBasicParsing
+    $actualHash = (Get-FileHash -LiteralPath $setupFile -Algorithm SHA256).Hash
+    $language = Get-KaisianLanguage $Arguments
+    if ($actualHash -ine $script:KaisianSetupSha256) {
+      throw (Format-KaisianMessage $language 'setup_hash_mismatch')
+    }
+    $env:WSL_UTF8 = '1'
+    $oldOutputEncoding = [Console]::OutputEncoding
+    try {
+      [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+      $wslPathOutput = @(Invoke-WslCommand -Arguments @('-d', $DistroName, '--exec', 'wslpath', '-u', $setupFile))
+      $setupExitCode = $LASTEXITCODE
+    } finally {
+      [Console]::OutputEncoding = $oldOutputEncoding
+    }
+    if ($setupExitCode -eq 0) {
+      if ($wslPathOutput.Count -ne 1 -or -not ([string]$wslPathOutput[0]).StartsWith('/')) {
+        throw (Format-KaisianMessage $language 'invalid_wsl_path')
+      }
+      $commandArguments = @('-d', $DistroName, '--exec', '/bin/bash', [string]$wslPathOutput[0]) + @($Arguments)
+      Invoke-WslCommand -Arguments $commandArguments
+      $setupExitCode = $LASTEXITCODE
+    }
+  } catch {
+    Write-Warning $_.Exception.Message
+    $setupExitCode = 1
+  } finally {
+    Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  $global:LASTEXITCODE = $setupExitCode
 }
 
 # --- Orchestration ---
@@ -287,8 +334,7 @@ function Invoke-Kaisian {
     [switch]$SkipTerminalUpgrade,
     [switch]$KeepDefaultTerminal,
     [string]$Distro = 'Ubuntu',
-    [string[]]$SetupArgs = @(),
-    [string]$SetupUrl = $script:KaisianSetupUrl
+    [string[]]$SetupArgs = @()
   )
   $lang = Get-KaisianLanguage $SetupArgs
   $dryRun = Test-KaisianDryRun $SetupArgs
@@ -357,7 +403,7 @@ function Invoke-Kaisian {
   }
 
   & $say 'running_setup' @($Distro)
-  Invoke-WslSetup -DistroName $Distro -Url $SetupUrl -Arguments $SetupArgs
+  Invoke-WslSetup -DistroName $Distro -Arguments $SetupArgs
   $code = $LASTEXITCODE
   if ($code -ne 0) { & $fail 'setup_failed' @($code); $global:LASTEXITCODE = $code; return }
 
@@ -381,9 +427,7 @@ function Invoke-Kaisian {
 }
 
 if ($env:KAISIAN_TESTING -ne '1') {
-  $setupUrl = $script:KaisianSetupUrl
-  if ($env:KAISIAN_SETUP_URL) { $setupUrl = $env:KAISIAN_SETUP_URL }
   Invoke-Kaisian -NerdFont $NerdFont -FontFamily $FontFamily `
     -SkipTerminalUpgrade:$SkipTerminalUpgrade -KeepDefaultTerminal:$KeepDefaultTerminal `
-    -Distro $Distro -SetupArgs $SetupArgs -SetupUrl $setupUrl
+    -Distro $Distro -SetupArgs $SetupArgs
 }
