@@ -5,6 +5,7 @@ ROOT=$(mktemp -d "${TMPDIR:-/tmp}/kaisian-test.XXXXXX") || exit 1
 ROOT=$(cd -P "$ROOT" && pwd -P)
 trap 'rm -rf -- "$ROOT"' EXIT HUP INT TERM
 SCRIPT=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)/setup.sh
+/bin/bash "${SCRIPT%/*}/scripts/assemble-setup.sh" --check || exit 1
 TRACE_LOG="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)/tmp/last-command-trace.log"
 /bin/mkdir -p "$(dirname "$TRACE_LOG")" 2>/dev/null || true
 : > "$TRACE_LOG"
@@ -17,6 +18,7 @@ export GIT_AUTHOR_NAME="Test User"
 export GIT_AUTHOR_EMAIL="test@example.com"
 export GIT_COMMITTER_NAME="Test User"
 export GIT_COMMITTER_EMAIL="test@example.com"
+unset XDG_CONFIG_HOME XDG_STATE_HOME
 PASS=0
 FAIL=0
 
@@ -233,7 +235,9 @@ help_without_tools_case() {
   test_home=$(make_home)
   output=$(env -i HOME="$test_home" PATH="$fake_bin" /bin/bash "$SCRIPT" --help 2>&1) || return 1
   assert_contains "$output" 'setup.sh [OPTIONS]' || return 1
-  assert_contains "$output" '--interactive'
+  assert_contains "$output" '--interactive' || return 1
+  assert_contains "$output" '--multiline true|false' || return 1
+  assert_contains "$output" '--show-time true|false'
 }
 
 # 2. --prompt/--profile/--groups/--interactive/--all reject every pair
@@ -291,12 +295,23 @@ unknown_and_missing_values_case() {
     "--dir="
     "--lang"
     "--lang="
+    "--agents"
+    "--agents="
+    "--multiline"
+    "--multiline="
+    "--show-time"
+    "--show-time="
   )
   for opt in "${missing_val_pairs[@]}"; do
     out=$(env -i HOME="$test_home" PATH="$fake_bin" /bin/bash "$SCRIPT" $opt 2>&1)
     test $? -ne 0 || return 1
     opt_name=${opt%=*}
     assert_contains "$out" "Option '$opt_name' requires a non-empty value." || return 1
+  done
+  for opt in --multiline --show-time; do
+    out=$(env -i HOME="$test_home" PATH="$fake_bin" /bin/bash "$SCRIPT" "$opt" "" 2>&1)
+    test $? -ne 0 || return 1
+    assert_contains "$out" "Option '$opt' requires a non-empty value." || return 1
   done
   return 0
 }
@@ -652,8 +667,10 @@ message_key_parity_case() {
       "backup_root"
       "manual_restore"
       "invalid_font"
+      "invalid_boolean"
       "invalid_brew"
       "invalid_lang"
+      "invalid_agent"
       "invalid_feature"
       "copy_failed"
       "hotkey_failed"
@@ -663,6 +680,7 @@ message_key_parity_case() {
       "brew_bundle_failed"
       "unknown_mise_tools"
       "mise_install_failed"
+      "agent_install_failed"
       "bootstrap_failed"
       "bootstrap_brew_installing"
       "bootstrap_tools_installing"
@@ -991,11 +1009,7 @@ EOF
 #!/bin/bash
 exit 0
 EOF
-    cat << 'EOF' > "$mock_bin/plutil"
-#!/bin/bash
-exit 0
-EOF
-    chmod +x "$mock_bin/git" "$mock_bin/fzf" "$mock_bin/plutil"
+    chmod +x "$mock_bin/git" "$mock_bin/fzf"
 
     KAISIAN_GIT_EXEC="$mock_bin/git" \
     KAISIAN_STOW_EXEC="$mock_bin/stow" \
@@ -1225,11 +1239,7 @@ EOF
 #!/bin/bash
 exit 0
 EOF
-    cat << 'EOF' > "$mock_bin/plutil"
-#!/bin/bash
-exit 0
-EOF
-    chmod +x "$mock_bin/git" "$mock_bin/fzf" "$mock_bin/plutil"
+    chmod +x "$mock_bin/git" "$mock_bin/fzf"
 
     out=$(KAISIAN_GIT_EXEC="$mock_bin/git" KAISIAN_STOW_EXEC="$mock_bin/stow" PATH="$mock_bin:/usr/bin:/bin" require_prerequisites 2>&1)
     status=$?
@@ -1417,11 +1427,7 @@ EOF
 #!/bin/bash
 exit 0
 EOF
-    cat << 'EOF' > "$mock_bin/plutil"
-#!/bin/bash
-exit 0
-EOF
-    chmod +x "$mock_bin/git" "$mock_bin/fzf" "$mock_bin/plutil"
+    chmod +x "$mock_bin/git" "$mock_bin/fzf"
 
     # Make .stow-global-ignore non-empty to prove probe fails
     echo "custom_pattern" > "$SANDBOX/stow-home/.stow-global-ignore"
@@ -1437,7 +1443,14 @@ EOF
   return 0
 }
 
-# 22. Valid manifest parsing produces exact groups.tsv and profiles.tsv inside sandbox
+# Keep mutated test inputs in JSON, independent of plutil’s output format.
+edit_json_fixture() {
+  local file=$1
+  shift
+  /usr/bin/plutil "$@" -- "$file" && /usr/bin/plutil -convert json -- "$file"
+}
+
+# 22. Both planner invocation forms expose group metadata and default selection
 manifest_valid_and_tsv_output_case() {
   checkout="$ROOT/checkout_valid"
   mkdir -p "$checkout/shell" "$checkout/git" "$checkout/mise" "$checkout/terminal"
@@ -1451,25 +1464,21 @@ manifest_valid_and_tsv_output_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
-    test -f "$SANDBOX/groups.tsv" || exit 1
-    test -f "$SANDBOX/profiles.tsv" || exit 1
+    test "$(cat "$SANDBOX/selected.txt")" = "$(printf 'shell\ngit\nmise')" || exit 1
 
     # Test one-argument interface where checkout directory is inferred as '.'
     (
       cd "$checkout" || exit 1
-      parse_manifest .kaisian.json || exit 1
-      test -f "$SANDBOX/groups.tsv" || exit 1
+      SELECTION_MODE=profile SELECTION_VALUE=minimal plan_manifest .kaisian.json || exit 1
+      test "$(cat "$SANDBOX/selected.txt")" = "$(printf 'shell\ngit')" || exit 1
     ) || exit 1
 
     expected_groups=$(printf 'shell\tShell configuration\tShell 設定\ngit\tGit configuration\tGit 設定\nmise\tRuntime and tool version management\t執行環境與工具版本管理\nterminal\tTerminal emulator configuration\t終端機模擬器設定\n')
     actual_groups=$(cat "$SANDBOX/groups.tsv")
     test "$actual_groups" = "$expected_groups" || exit 1
 
-    actual_profiles=$(cat "$SANDBOX/profiles.tsv")
-    assert_contains "$actual_profiles" "$(printf 'minimal\tshell git')" || exit 1
-    assert_contains "$actual_profiles" "$(printf 'default\tshell git mise')" || exit 1
     cleanup
     trap - EXIT
     exit 0
@@ -1494,7 +1503,7 @@ manifest_invalid_syntax_and_types_case() {
       json_content=$1
       label=$2
       printf '%s\n' "$json_content" > "$SANDBOX/test_manifest.json"
-      out=$(parse_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1)
+      out=$(plan_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1)
       status=$?
       if test "$status" -eq 0; then
         printf 'Expected manifest to fail for %s but it passed\n' "$label" >&2
@@ -1624,21 +1633,21 @@ manifest_invalid_syntax_and_types_case() {
 
     # 38. Localized zh-TW failure reason contains no hardcoded English reason
     printf '{"schema": 1, "groups": {}}\n' > "$SANDBOX/test_manifest_zh.json"
-    out_zh=$(LANGUAGE='zh-TW' parse_manifest "$SANDBOX/test_manifest_zh.json" "$checkout" 2>&1)
+    out_zh=$(LANGUAGE='zh-TW' plan_manifest "$SANDBOX/test_manifest_zh.json" "$checkout" 2>&1)
     assert_contains "$out_zh" "無效的 manifest：「groups」必須是陣列。" || exit 1
     ! assert_contains "$out_zh" "array" || exit 1
     ! assert_contains "$out_zh" "Invalid" || exit 1
 
     # 39. Path required error in en and zh-TW
-    out_path_en=$(LANGUAGE='en' parse_manifest "" "$checkout" 2>&1)
+    out_path_en=$(LANGUAGE='en' plan_manifest "" "$checkout" 2>&1)
     assert_contains "$out_path_en" "manifest path is required" || exit 1
-    out_path_zh=$(LANGUAGE='zh-TW' parse_manifest "" "$checkout" 2>&1)
+    out_path_zh=$(LANGUAGE='zh-TW' plan_manifest "" "$checkout" 2>&1)
     assert_contains "$out_path_zh" "必須提供 manifest 路徑" || exit 1
     ! assert_contains "$out_path_zh" "required" || exit 1
 
     # 40. Checkout directory not found error in en and zh-TW
     echo '{"schema": 1, "groups": []}' > "$checkout/.kaisian.json"
-    out_dir_zh=$(LANGUAGE='zh-TW' parse_manifest "$checkout/.kaisian.json" "/nonexistent_dir_999" 2>&1)
+    out_dir_zh=$(LANGUAGE='zh-TW' plan_manifest "$checkout/.kaisian.json" "/nonexistent_dir_999" 2>&1)
     assert_contains "$out_dir_zh" "找不到檢出目錄「/nonexistent_dir_999」。" || exit 1
     ! assert_contains "$out_dir_zh" "checkout directory" || exit 1
     rm -f "$checkout/.kaisian.json"
@@ -1679,16 +1688,16 @@ EOF
     trap 'cleanup' EXIT
 
     # 1. Matching directories pass
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     # 2. Regular non-hidden files like README.md and hidden dirs like .git pass
     echo 'hello' > "$checkout/README.md"
     mkdir -p "$checkout/.git"
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     # 3. Missing package directory fails
     rmdir "$checkout/git"
-    out=$(parse_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
+    out=$(plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "Invalid manifest" || exit 1
@@ -1696,13 +1705,13 @@ EOF
 
     # 4. Undeclared non-hidden directories (docs, tests, submodules) are ignored
     mkdir -p "$checkout/docs" "$checkout/fzf-git"
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     rmdir "$checkout/docs" "$checkout/fzf-git"
 
-    # 5. Symlinked package directory fails
+    # 5. A symlinked package directory fails even when the package is unselected
     rmdir "$checkout/git"
     ln -s "$checkout/shell" "$checkout/git"
-    out=$(parse_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
+    out=$(SELECTION_MODE=groups SELECTION_VALUE=shell plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "Invalid manifest" || exit 1
@@ -1714,15 +1723,15 @@ EOF
   return 0
 }
 
-# 25. Documented plutil last-duplicate-key behavior
-manifest_plutil_duplicate_key_behavior_case() {
+# 25. Documented JSON last-duplicate-key behavior
+manifest_duplicate_key_behavior_case() {
   checkout="$ROOT/checkout_dup_key_test"
   mkdir -p "$checkout/shell"
 
-  # Duplicate schema key: plutil collapses to last value
+  # Duplicate schema key: last value wins
   cat << 'EOF' > "$checkout/.kaisian.json"
 {
-  "schema": 2,
+  "schema": 99,
   "schema": 1,
   "groups": [
     {
@@ -1745,7 +1754,7 @@ EOF
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     # Description should be the last collapsed value "New description"
     expected_groups=$(printf 'shell\tNew description\tShell 設定\n')
@@ -1773,25 +1782,24 @@ selection_default_and_all_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
-
     # 1. No flag (SELECTION_MODE='none') => default profile
-    SELECTION_MODE='none' SELECTION_VALUE='' resolve_selection || exit 1
+    SELECTION_MODE='none' SELECTION_VALUE='' plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     expected_selected=$(printf 'shell\ngit\nmise\n')
     actual_selected=$(cat "$SANDBOX/selected.txt")
     test "$actual_selected" = "$expected_selected" || exit 1
     test "$(cat "$SANDBOX/unselected.txt")" = 'terminal' || exit 1
 
     # 1b. No flag without a default profile => every group
-    /bin/rm -f "$SANDBOX/profiles.tsv"
-    SELECTION_MODE='none' SELECTION_VALUE='' resolve_selection || exit 1
+    cp "$checkout/.kaisian.json" "$SANDBOX/no-default.json" || exit 1
+    edit_json_fixture "$SANDBOX/no-default.json" -remove profiles.default || exit 1
+    SELECTION_MODE=none plan_manifest "$SANDBOX/no-default.json" "$checkout" || exit 1
     expected_selected=$(printf 'shell\ngit\nmise\nterminal\n')
     actual_selected=$(cat "$SANDBOX/selected.txt")
     test "$actual_selected" = "$expected_selected" || exit 1
     test ! -s "$SANDBOX/unselected.txt" || exit 1
 
     # 2. --all (SELECTION_MODE='all')
-    SELECTION_MODE='all' SELECTION_VALUE='' resolve_selection || exit 1
+    SELECTION_MODE='all' SELECTION_VALUE='' plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     actual_selected=$(cat "$SANDBOX/selected.txt")
     test "$actual_selected" = "$expected_selected" || exit 1
     test ! -s "$SANDBOX/unselected.txt" || exit 1
@@ -1817,21 +1825,19 @@ selection_prompt_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
-
     # 1. --prompt prompt-pure => default profile with its prompt swapped
-    SELECTION_MODE='prompt' SELECTION_VALUE='prompt-pure' resolve_selection || exit 1
+    SELECTION_MODE='prompt' SELECTION_VALUE='prompt-pure' plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     test "$(cat "$SANDBOX/selected.txt")" = "$(printf 'home\nprompt-pure\n')" || exit 1
     test "$(cat "$SANDBOX/unselected.txt")" = 'prompt-default' || exit 1
 
     # 2. Non-prompt group is rejected
-    out=$(LANGUAGE='en' SELECTION_MODE='prompt' SELECTION_VALUE='home' resolve_selection 2>&1)
+    out=$(LANGUAGE='en' SELECTION_MODE='prompt' SELECTION_VALUE='home' plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out" "Unknown prompt group 'home'." || exit 1
 
     # 3. Missing default profile is rejected
-    /bin/rm -f "$SANDBOX/profiles.tsv"
-    out=$(LANGUAGE='zh-TW' SELECTION_MODE='prompt' SELECTION_VALUE='prompt-pure' resolve_selection 2>&1)
+    edit_json_fixture "$checkout/.kaisian.json" -remove profiles.default || exit 1
+    out=$(LANGUAGE='zh-TW' SELECTION_MODE='prompt' SELECTION_VALUE='prompt-pure' plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out" "manifest 未定義 default 設定檔，無法使用 --prompt。" || exit 1
 
@@ -1856,24 +1862,22 @@ selection_profile_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
-
     # 1. --profile minimal => shell git
-    SELECTION_MODE='profile' SELECTION_VALUE='minimal' resolve_selection || exit 1
+    SELECTION_MODE='profile' SELECTION_VALUE='minimal' plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     expected_selected=$(printf 'shell\ngit\n')
     expected_unselected=$(printf 'mise\nterminal\n')
     test "$(cat "$SANDBOX/selected.txt")" = "$expected_selected" || exit 1
     test "$(cat "$SANDBOX/unselected.txt")" = "$expected_unselected" || exit 1
 
     # 2. --profile default => shell git mise
-    SELECTION_MODE='profile' SELECTION_VALUE='default' resolve_selection || exit 1
+    SELECTION_MODE='profile' SELECTION_VALUE='default' plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     expected_selected=$(printf 'shell\ngit\nmise\n')
     expected_unselected=$(printf 'terminal\n')
     test "$(cat "$SANDBOX/selected.txt")" = "$expected_selected" || exit 1
     test "$(cat "$SANDBOX/unselected.txt")" = "$expected_unselected" || exit 1
 
     # 3. Unknown profile fails with diagnostic
-    out=$(SELECTION_MODE='profile' SELECTION_VALUE='nonexistent' resolve_selection 2>&1)
+    out=$(SELECTION_MODE='profile' SELECTION_VALUE='nonexistent' plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "Unknown profile" || exit 1
@@ -1899,39 +1903,37 @@ selection_groups_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
-
     # 1. 'terminal, shell,terminal' => shell terminal (manifest order)
-    SELECTION_MODE='groups' SELECTION_VALUE='terminal, shell,terminal' resolve_selection || exit 1
+    SELECTION_MODE='groups' SELECTION_VALUE='terminal, shell,terminal' plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     expected_selected=$(printf 'shell\nterminal\n')
     expected_unselected=$(printf 'git\nmise\n')
     test "$(cat "$SANDBOX/selected.txt")" = "$expected_selected" || exit 1
     test "$(cat "$SANDBOX/unselected.txt")" = "$expected_unselected" || exit 1
 
     # 2. 'git, mise' => git mise
-    SELECTION_MODE='groups' SELECTION_VALUE='git, mise' resolve_selection || exit 1
+    SELECTION_MODE='groups' SELECTION_VALUE='git, mise' plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     expected_selected=$(printf 'git\nmise\n')
     expected_unselected=$(printf 'shell\nterminal\n')
     test "$(cat "$SANDBOX/selected.txt")" = "$expected_selected" || exit 1
     test "$(cat "$SANDBOX/unselected.txt")" = "$expected_unselected" || exit 1
 
     # 3. Trailing comma fails
-    out=$(SELECTION_MODE='groups' SELECTION_VALUE='terminal,' resolve_selection 2>&1)
+    out=$(SELECTION_MODE='groups' SELECTION_VALUE='terminal,' plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out" "Group selection cannot be empty" || exit 1
 
     # 4. Leading comma fails
-    out=$(SELECTION_MODE='groups' SELECTION_VALUE=',shell' resolve_selection 2>&1)
+    out=$(SELECTION_MODE='groups' SELECTION_VALUE=',shell' plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out" "Group selection cannot be empty" || exit 1
 
     # 5. Empty / whitespace fails
-    out=$(SELECTION_MODE='groups' SELECTION_VALUE='   ' resolve_selection 2>&1)
+    out=$(SELECTION_MODE='groups' SELECTION_VALUE='   ' plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out" "Group selection cannot be empty" || exit 1
 
     # 6. Unknown group fails
-    out=$(SELECTION_MODE='groups' SELECTION_VALUE='shell, nonexistent' resolve_selection 2>&1)
+    out=$(SELECTION_MODE='groups' SELECTION_VALUE='shell, nonexistent' plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out" "Unknown group" || exit 1
 
@@ -1959,20 +1961,18 @@ selection_interactive_fzf_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
-
-    # 1. Normal fzf output 'git\nterminal' => git terminal (in manifest order)
+    # Reversed fzf output is normalized to manifest order.
     cat << 'EOF' > "$fzf_mock_dir/fzf_normal"
 #!/bin/bash
 test "$1" = '--multi' || exit 1
 test "$2" = '--with-nth=1,2' || exit 1
 cat > /dev/null
-printf 'git\tGit configuration\nterminal\tTerminal emulator configuration\n'
+printf 'terminal\tTerminal emulator configuration\ngit\tGit configuration\n'
 exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_normal"
 
-    SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_normal" resolve_selection || exit 1
+    SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_normal" plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     expected_selected=$(printf 'git\nterminal\n')
     expected_unselected=$(printf 'shell\nmise\n')
     test "$(cat "$SANDBOX/selected.txt")" = "$expected_selected" || exit 1
@@ -1987,7 +1987,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_capture"
 
-    LANGUAGE='zh-TW' SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_capture" resolve_selection || exit 1
+    LANGUAGE='zh-TW' SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_capture" plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     captured=$(cat "$SANDBOX/captured_candidates.txt")
     assert_contains "$captured" "Shell 設定" || exit 1
     assert_contains "$captured" "Git 設定" || exit 1
@@ -2005,7 +2005,6 @@ EOF
     test_home=$(make_home)
     HOME="$test_home"
     acquire_lock || exit 1
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     # Preseed sentinels outside sandbox in test root / home
     echo 'sentinel_selected' > "$test_home/sentinel_selected.txt"
@@ -2020,7 +2019,8 @@ EOF
 
     # Invoke in nested subshell
     (
-      SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_130" resolve_selection
+      SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_130" plan_manifest "$checkout/.kaisian.json" "$checkout"
+      exit 99  # Cancellation must stop the caller, not return to the mutation phase.
     )
     cancellation_status=$?
 
@@ -2046,8 +2046,6 @@ EOF
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
-
     # 4. Confirmed empty selection => nonzero
     cat << 'EOF' > "$fzf_mock_dir/fzf_empty"
 #!/bin/bash
@@ -2055,7 +2053,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_empty"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_empty" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_empty" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "No packages selected" || exit 1
@@ -2067,7 +2065,7 @@ exit 2
 EOF
     chmod +x "$fzf_mock_dir/fzf_err"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_err" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_err" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
@@ -2080,7 +2078,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_unknown"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_unknown" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_unknown" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
@@ -2092,7 +2090,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_mixed"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_mixed" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_mixed" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
@@ -2104,7 +2102,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_space_separated"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_space_separated" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_space_separated" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
@@ -2117,7 +2115,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_padded"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_padded" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_padded" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
@@ -2130,7 +2128,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_tab_malformed"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_tab_malformed" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_tab_malformed" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
@@ -2143,7 +2141,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_wrong_desc"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_wrong_desc" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_wrong_desc" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
@@ -2156,7 +2154,7 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_empty_suffix"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_empty_suffix" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_empty_suffix" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
@@ -2169,23 +2167,23 @@ exit 0
 EOF
     chmod +x "$fzf_mock_dir/fzf_extra_tab"
 
-    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_extra_tab" resolve_selection 2>&1)
+    out=$(SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_extra_tab" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "fzf interactive selection failed" || exit 1
 
     # 14. Localized zh-TW fzf unknown record diagnostic without English words
-    out_fzf_zh=$(LANGUAGE='zh-TW' SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_unknown" resolve_selection 2>&1)
+    out_fzf_zh=$(LANGUAGE='zh-TW' SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=1 KAISIAN_FZF_EXEC="$fzf_mock_dir/fzf_unknown" plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out_fzf_zh" "fzf 互動選取失敗：輸出包含未知的紀錄「nonexistent_package」。" || exit 1
     ! assert_contains "$out_fzf_zh" "failed" || exit 1
     ! assert_contains "$out_fzf_zh" "unknown record" || exit 1
     # 12. Non-TTY interactive => localized nonzero
-    out=$(LANGUAGE='en' SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=0 resolve_selection 2>&1)
+    out=$(LANGUAGE='en' SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=0 plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out" "A controlling terminal is required" || exit 1
 
-    out_zh=$(LANGUAGE='zh-TW' SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=0 resolve_selection 2>&1)
+    out_zh=$(LANGUAGE='zh-TW' SELECTION_MODE='interactive' KAISIAN_TESTING_TTY=0 plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     test $? -ne 0 || exit 1
     assert_contains "$out_zh" "此操作需要可控制的終端機" || exit 1
     cleanup
@@ -3698,7 +3696,7 @@ EOF
 
     poison_marker="$ROOT/poison_triggered"
     poison_bin=$(mktemp -d "$ROOT/poison.XXXXXX")
-    for tool in stat uname id find readlink awk tr cp rm dirname basename which plutil git stow fzf; do
+    for tool in stat uname id find readlink awk tr cp rm dirname basename which plutil osascript git stow fzf; do
       cat << EOF > "$poison_bin/$tool"
 #!/bin/sh
 : > "$ROOT/poison_triggered_$tool"
@@ -3711,7 +3709,7 @@ EOF
       exit 1
     fi
     test -e "$ROOT/poison_triggered_stat" || exit 1
-    for tool in stat uname id find readlink awk tr cp rm dirname basename which plutil git stow fzf; do
+    for tool in stat uname id find readlink awk tr cp rm dirname basename which plutil osascript git stow fzf; do
       /bin/rm -f "$ROOT/poison_triggered_$tool"
     done
 
@@ -3730,7 +3728,7 @@ EOF
     ) || exit 1
 
     # Assert no poison sentinels were created
-    for tool in stat uname id find readlink awk tr cp rm dirname basename which plutil git stow fzf; do
+    for tool in stat uname id find readlink awk tr cp rm dirname basename which plutil osascript git stow fzf; do
       test ! -e "$ROOT/poison_triggered_$tool" || exit 1
     done
 
@@ -4160,10 +4158,10 @@ run_case 'config lock failure suppresses raw stderr and emits localized error' c
 run_case 'poisoned PATH ambient utility immunity' path_poison_ambient_utility_case
 run_case 'production main wiring through acquisition and manifest selection' production_main_integration_case
 run_case 'executed command trace contains no forbidden destructive operations' command_trace_forbidden_operations_case
-run_case 'valid manifest parsing produces exact groups.tsv and profiles.tsv' manifest_valid_and_tsv_output_case
+run_case 'manifest planning exposes group metadata and selects the default profile' manifest_valid_and_tsv_output_case
 run_case 'invalid manifest syntax, types, schema, and unknown keys fail' manifest_invalid_syntax_and_types_case
 run_case 'declared groups need real package directories; extra directories are ignored' manifest_package_directory_alignment_case
-run_case 'documented plutil last-duplicate-key behavior' manifest_plutil_duplicate_key_behavior_case
+run_case 'duplicate JSON keys use the last value' manifest_duplicate_key_behavior_case
 run_case 'default (no flag) uses the default profile, else all packages; --all resolves all' selection_default_and_all_case
 run_case '--prompt swaps the default profile prompt group' selection_prompt_case
 run_case '--profile selects profile packages in manifest order' selection_profile_case
@@ -5840,18 +5838,12 @@ schema_2_manifest_parsing_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     test -f "$SANDBOX/groups.tsv" || exit 1
-    test -f "$SANDBOX/prompt_groups.txt" || exit 1
     test -f "$SANDBOX/fonts.tsv" || exit 1
     test -f "$SANDBOX/brew.tsv" || exit 1
     test -f "$SANDBOX/group_brew_deps.tsv" || exit 1
-
-    # Verify prompt_groups.txt
-    prompt_txt=$(cat "$SANDBOX/prompt_groups.txt")
-    assert_contains "$prompt_txt" "prompt-default" || exit 1
-    assert_contains "$prompt_txt" "prompt-pure" || exit 1
 
     # Verify fonts.tsv
     fonts_content=$(cat "$SANDBOX/fonts.tsv")
@@ -5889,12 +5881,10 @@ prompt_conflict_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
-
     # Select both prompt-default and prompt-pure
     SELECTION_MODE='groups'
     SELECTION_VALUE='prompt-default,prompt-pure'
-    out=$(resolve_selection 2>&1)
+    out=$(plan_manifest "$checkout/.kaisian.json" "$checkout" 2>&1)
     status=$?
     test "$status" -ne 0 || exit 1
     assert_contains "$out" "prompt group" || exit 1
@@ -5921,7 +5911,7 @@ cli_invalid_options_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     # 1. Invalid lang
     out_lang=$(SELECTED_LANGS='-x' validate_langs 2>&1)
@@ -5942,10 +5932,36 @@ cli_invalid_options_case() {
     assert_contains "$out_brew" "Invalid Homebrew package name" || exit 1
     SELECTED_BREW=''
 
+    # 4. Invalid prompt boolean values in validate_custom_selections
+    out_ml=$(SELECTED_MULTILINE='yes' validate_custom_selections 2>&1)
+    test $? -ne 0 || exit 1
+    assert_contains "$out_ml" "--multiline" || exit 1
+    out_st=$(SELECTED_SHOW_TIME='0' validate_custom_selections 2>&1)
+    test $? -ne 0 || exit 1
+    assert_contains "$out_st" "--show-time" || exit 1
+
     cleanup
     trap - EXIT
     exit 0
   ) || return 1
+
+  # 5. CLI invalid --multiline and --show-time boolean values fail before mutation
+  test_home=$(make_home)
+  fake_bin=$(make_fake_bin)
+  for flag in --multiline --show-time; do
+    for bad_bool in 1 0 yes no on off True False TRUE FALSE " true" "true " invalid; do
+      out_en=$(env -i HOME="$test_home" PATH="$fake_bin" /bin/bash "$SCRIPT" --lang en "$flag" "$bad_bool" 2>&1)
+      test $? -ne 0 || return 1
+      assert_contains "$out_en" "Invalid boolean value" || return 1
+      assert_contains "$out_en" "$flag" || return 1
+
+      out_zh=$(env -i HOME="$test_home" PATH="$fake_bin" /bin/bash "$SCRIPT" --lang zh-TW "$flag=$bad_bool" 2>&1)
+      test $? -ne 0 || return 1
+      assert_contains "$out_zh" "$flag" || return 1
+    done
+  done
+  test ! -e "$test_home/.dotfiles" || return 1
+  test ! -e "$test_home/.config/zsh/kaisian-prompt.zsh" || return 1
   return 0
 }
 # Custom Homebrew names resolve to formulae/casks before Brewfile generation
@@ -5971,10 +5987,9 @@ custom_brew_resolution_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTION_MODE='profile'
     SELECTION_VALUE='default'
-    resolve_selection || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     : > "$brew_log"
     SELECTED_BREW='ripgrep,jq,visual-studio-code,jq'
@@ -6031,10 +6046,9 @@ generated_install_inputs_and_font_content_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTION_MODE='groups'
     SELECTION_VALUE='home,prompt-pure'
-    resolve_selection || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     SELECTED_FONT='font-sauce-code-pro-nerd-font'
     SELECTED_BREW='ripgrep'
@@ -6056,8 +6070,9 @@ generated_install_inputs_and_font_content_case() {
     bf_content=$(cat "$brewfile")
     assert_contains "$bf_content" 'cask "font-sauce-code-pro-nerd-font"' || exit 1
     assert_contains "$bf_content" 'brew "ripgrep"' || exit 1
-    # Check gitstatus was auto-included from prompt-pure dependency!
-    assert_contains "$bf_content" 'brew "gitstatus"' || exit 1
+    # The prompt dependency must install from its trusted third-party tap.
+    assert_contains "$bf_content" 'tap "romkatv/gitstatus", trusted: true' || exit 1
+    assert_contains "$bf_content" 'brew "romkatv/gitstatus/gitstatus"' || exit 1
 
     # Check mise.toml
     mise_file="$STATE_ROOT/$KAISIAN_TEST_TIME/mise.toml"
@@ -6073,6 +6088,76 @@ generated_install_inputs_and_font_content_case() {
     erlang_line=$(grep -n 'erlang = "latest"' "$mise_file" | cut -d: -f1)
     elixir_line=$(grep -n 'elixir = "latest"' "$mise_file" | cut -d: -f1)
     test "$erlang_line" -lt "$elixir_line" || exit 1
+
+    cleanup
+    trap - EXIT
+    exit 0
+  ) || return 1
+  return 0
+}
+
+# Tap dependencies and trust apply only to selected catalog entries.
+brew_tap_selection_and_validation_case() {
+  checkout="$ROOT/checkout_brew_taps"
+  mkdir -p "$checkout/home" "$checkout/prompt-default" "$checkout/prompt-pure" "$checkout/karabiner"
+  echo '{"profiles":[]}' > "$checkout/karabiner/default.json"
+  cp "$(dirname "$SCRIPT")/tests/fixtures/manifest-v2.json" "$checkout/.kaisian.json"
+
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+    test_home=$(make_home)
+    HOME="$test_home"
+    PHYSICAL_HOME="$test_home"
+    STATE_ROOT="$test_home/state"
+    acquire_lock || exit 1
+    trap 'cleanup' EXIT
+    SELECTION_MODE='groups'
+    SELECTION_VALUE='home,prompt-default'
+    SELECTED_BREW='ripgrep'
+
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    RUN_TIMESTAMP='tap-unselected'
+    generate_install_inputs || exit 1
+    content=$(cat "$STATE_ROOT/$RUN_TIMESTAMP/Brewfile")
+    if assert_contains "$content" 'romkatv/gitstatus'; then exit 1; fi
+
+    # A selected untrusted entry must not inherit trust from an unselected one.
+    edit_json_fixture "$checkout/.kaisian.json" -insert brew.0.tap -json '{"name":"romkatv/gitstatus","trusted":false}' || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    RUN_TIMESTAMP='tap-untrusted'
+    generate_install_inputs || exit 1
+    content=$(cat "$STATE_ROOT/$RUN_TIMESTAMP/Brewfile")
+    assert_contains "$content" 'tap "romkatv/gitstatus"' || exit 1
+    if assert_contains "$content" 'trusted: true'; then exit 1; fi
+    assert_contains "$content" 'brew "romkatv/gitstatus/ripgrep"' || exit 1
+
+    SELECTED_BREW='ripgrep,gitstatus'
+    RUN_TIMESTAMP='tap-shared'
+    generate_install_inputs || exit 1
+    content=$(cat "$STATE_ROOT/$RUN_TIMESTAMP/Brewfile")
+    test "$(printf '%s\n' "$content" | /usr/bin/grep -c '^tap ')" -eq 1 || exit 1
+    assert_contains "$content" 'tap "romkatv/gitstatus", trusted: true' || exit 1
+    assert_contains "$content" 'brew "romkatv/gitstatus/gitstatus"' || exit 1
+
+    # Trust defaults to false when the declaration omits it.
+    edit_json_fixture "$checkout/.kaisian.json" -remove brew.2.tap.trusted || exit 1
+    SELECTED_BREW='gitstatus'
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    RUN_TIMESTAMP='tap-default-trust'
+    generate_install_inputs || exit 1
+    content=$(cat "$STATE_ROOT/$RUN_TIMESTAMP/Brewfile")
+    if assert_contains "$content" 'trusted: true'; then exit 1; fi
+
+    for bad_tap in \
+      '"romkatv/gitstatus"' \
+      '{"name":"../gitstatus"}' \
+      '{"name":"romkatv/gitstatus/extra"}' \
+      '{"name":"romkatv/gitstatus","trusted":"yes"}' \
+      '{"name":"romkatv/gitstatus","extra":true}'; do
+      edit_json_fixture "$checkout/.kaisian.json" -replace brew.2.tap -json "$bad_tap" || exit 1
+      if (plan_manifest "$checkout/.kaisian.json" "$checkout") >/dev/null 2>&1; then exit 1; fi
+    done
 
     cleanup
     trap - EXIT
@@ -6107,10 +6192,9 @@ install_execution_and_flags_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTION_MODE='profile'
     SELECTION_VALUE='default'
-    resolve_selection || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTED_LANGS='python,elixir'
     SELECTED_BREW='ripgrep'
 
@@ -6202,6 +6286,8 @@ bootstrap_fake_brew_records_missing_case() {
     HOME="$test_home"
     acquire_lock || exit 1
     trap 'cleanup' EXIT
+    export KAISIAN_BREW_BIN_DIR="$ROOT/bootstrap-tools/bin"
+    PATH="$KAISIAN_BREW_BIN_DIR:/usr/bin:/bin"
 
     # 1. Both git and stow missing -> fake-brew records "install git stow"
     : > "$brew_log"
@@ -6239,6 +6325,15 @@ bootstrap_fake_brew_records_missing_case() {
     bootstrap_prerequisites || exit 1
     test ! -s "$brew_log" || exit 1
 
+    # Existing Homebrew, no Homebrew directory on PATH. Install and reuse its actual Stow.
+    unset KAISIAN_STOW_EXEC
+    PATH='/usr/bin:/bin'
+    export KAISIAN_BREW_BIN_DIR="$ROOT/separate brew prefix/bin"
+    bootstrap_prerequisites || exit 1
+    test "$STOW_EXEC" = "$KAISIAN_BREW_BIN_DIR/stow" && test -x "$STOW_EXEC" || exit 1
+    bootstrap_prerequisites || exit 1
+    test "$(grep '^install ' "$brew_log")" = 'install stow' || exit 1
+
     cleanup
     trap - EXIT
     exit 0
@@ -6260,7 +6355,7 @@ features_manifest_parsing_and_validation_failures_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     test -f "$SANDBOX/features.tsv" || exit 1
     test -f "$SANDBOX/feature_brew.tsv" || exit 1
@@ -6301,7 +6396,7 @@ features_manifest_parsing_and_validation_failures_case() {
       local expected_err="$2"
       printf '%s\n' "$json_content" > "$fail_checkout/.kaisian.json"
       local out
-      out=$(parse_manifest "$fail_checkout/.kaisian.json" "$fail_checkout" 2>&1)
+      out=$(plan_manifest "$fail_checkout/.kaisian.json" "$fail_checkout" 2>&1)
       local st=$?
       test "$st" -ne 0 || return 1
       assert_contains "$out" "$expected_err" || return 1
@@ -6387,7 +6482,7 @@ cli_unknown_features_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     # Unknown feature name
     SELECTED_FEATURES='unknown-feature-name'
@@ -6445,13 +6540,12 @@ feature_copy_conflict_backup_and_mode_case() {
     echo '{"old_version":true}' > "$karabiner_target_dir/karabiner.json"
     chmod 644 "$karabiner_target_dir/karabiner.json"
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTION_MODE='groups'
     SELECTION_VALUE='home'
     SELECTED_FEATURES='karabiner-ime'
     ASSUME_YES=1
 
-    resolve_selection || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     validate_custom_selections || exit 1
     build_package_map || exit 1
     validate_typed_tree || exit 1
@@ -6517,7 +6611,7 @@ feature_hotkeys_and_activate_settings_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTED_FEATURES='karabiner-ime'
     validate_custom_selections || exit 1
 
@@ -6582,7 +6676,7 @@ feature_dry_run_performs_no_writes_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTED_FEATURES='karabiner-ime'
     validate_custom_selections || exit 1
 
@@ -6626,7 +6720,7 @@ feature_notes_locale_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTED_FEATURES='karabiner-ime'
     validate_custom_selections || exit 1
 
@@ -6665,10 +6759,9 @@ feature_brewfile_cask_inclusion_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTION_MODE='profile'
     SELECTION_VALUE='default'
-    resolve_selection || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     # 1. With karabiner-ime selected
     SELECTED_FEATURES='karabiner-ime'
@@ -6717,10 +6810,9 @@ custom_langs_and_validation_case() {
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    parse_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
     SELECTION_MODE='groups'
     SELECTION_VALUE='home,prompt-default'
-    resolve_selection || exit 1
+    plan_manifest "$checkout/.kaisian.json" "$checkout" || exit 1
 
     # 1. Valid custom langs: zig,deno accepted and appears in mise.toml
     SELECTED_LANGS='zig,deno'
@@ -6784,7 +6876,7 @@ manifest_preview_shape_violations_case() {
       json_content=$1
       label=$2
       printf '%s\n' "$json_content" > "$SANDBOX/test_manifest.json"
-      out=$(parse_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1)
+      out=$(plan_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1)
       status=$?
       if test "$status" -eq 0; then
         printf 'Expected manifest to fail for %s but it passed\n' "$label" >&2
@@ -6813,39 +6905,550 @@ manifest_preview_shape_violations_case() {
   return 0
 }
 
-font_nerd_font_manifest_case() {
-  checkout="$ROOT/checkout_nerd_font"
-  mkdir -p "$checkout/home" "$checkout/prompt-default"
+agents_selection_and_validation_case() {
+  test_home=$(make_home)
+  fake_bin=$(make_fake_bin)
 
+  # 1. CLI fails before mutation on invalid/uppercase/empty agent selections (en and zh-TW)
+  for bad_val in "cursor" "Codex" "CLAUDE" "Pi" "OMP" "codex," ",pi" "codex,,pi" "codex, ,pi" "   " "https://evil.example/install.sh"; do
+    out_en=$(env -i HOME="$test_home" PATH="$fake_bin" /bin/bash "$SCRIPT" --lang en --agents "$bad_val" 2>&1)
+    test $? -ne 0 || return 1
+
+    out_zh=$(env -i HOME="$test_home" PATH="$fake_bin" /bin/bash "$SCRIPT" --lang zh-TW "--agents=$bad_val" 2>&1)
+    test $? -ne 0 || return 1
+  done
+
+  test ! -e "$test_home/.dotfiles" || return 1
+  test ! -e "$test_home/.local/state/kaisian" || return 1
+
+  # Each selected installer must execute once, even with whitespace/duplicates.
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+    HOME="$test_home"
+    PHYSICAL_HOME="$test_home"
+    acquire_lock || exit 1
+    trap 'cleanup' EXIT
+    downloader="$ROOT/agents_selected_downloader"
+    cat << 'EOF' > "$downloader"
+#!/bin/sh
+case "$1" in
+  https://chatgpt.com/codex/install.sh) selected=codex ;;
+  https://pi.dev/install.sh) selected=pi ;;
+  *) exit 67 ;;
+esac
+printf 'mkdir "$HOME/selected-%s"\n' "$selected" > "$2"
+EOF
+    chmod +x "$downloader"
+    export KAISIAN_AGENT_DOWNLOADER="$downloader"
+    for args_form in spaced equals; do
+      if test "$args_form" = spaced; then
+        parse_args --agents ' pi , codex , pi , codex '
+      else
+        parse_args --agents=codex,pi,codex
+      fi
+      install_agents || exit 1
+      test -d "$HOME/selected-codex" && test -d "$HOME/selected-pi" || exit 1
+      test ! -e "$HOME/selected-claude" && test ! -e "$HOME/selected-omp" || exit 1
+      rmdir "$HOME/selected-codex" "$HOME/selected-pi" || exit 1
+    done
+    cleanup
+    trap - EXIT
+    exit 0
+  ) || return 1
+  return 0
+}
+
+agents_dry_run_and_stow_only_case() {
   (
     export KAISIAN_TESTING=1
     . "$SCRIPT"
     test_home=$(make_home)
     HOME="$test_home"
+    PHYSICAL_HOME="$test_home"
     acquire_lock || exit 1
     trap 'cleanup' EXIT
 
-    manifest_with_nerd_font() {
-      printf '{"schema": 2, "groups": [{"name": "home", "description": {"en": "e", "zh-TW": "z"}}, {"name": "prompt-default", "kind": "prompt", "description": {"en": "e", "zh-TW": "z"}}], "fonts": [{"cask": "font-blex-mono-nerd-font", "family": "BlexMono NFM", %s"description": {"en": "e", "zh-TW": "z"}}]}\n' "$1" > "$SANDBOX/test_manifest.json"
-    }
+    dl_log="$ROOT/agents_dry_dl.log"
+    exec_log="$ROOT/agents_dry_exec.log"
+    : > "$dl_log"
+    : > "$exec_log"
+    downloader="$ROOT/fake_agent_dl_dry.sh"
+    cat << EOF > "$downloader"
+#!/bin/bash
+printf '%s\n' "\$1" >> "$dl_log"
+printf 'echo RAN >> "%s"\n' "$exec_log" > "\$2"
+EOF
+    chmod +x "$downloader"
+    export KAISIAN_AGENT_DOWNLOADER="$downloader"
 
-    # Windows downloads <nerd_font>.zip from the Nerd Fonts release, so only bare asset names pass.
-    manifest_with_nerd_font '"nerd_font": "IBMPlexMono", '
-    out=$(parse_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1) || { printf 'valid nerd_font rejected: %s\n' "$out" >&2; exit 1; }
-    manifest_with_nerd_font ''
-    out=$(parse_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1) || { printf 'font without nerd_font rejected: %s\n' "$out" >&2; exit 1; }
-
-    for bad in '"../IBMPlexMono"' '"IBM Plex"' '""' '42' '["IBMPlexMono"]'; do
-      manifest_with_nerd_font "\"nerd_font\": $bad, "
-      if out=$(parse_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1); then
-        printf 'nerd_font %s accepted\n' "$bad" >&2
-        exit 1
-      fi
-      assert_contains "$out" "'nerd_font'" || { printf 'nerd_font %s failed for another reason: %s\n' "$bad" "$out" >&2; exit 1; }
+    # 1. --dry-run with all four agents prints official commands in order without downloading/executing
+    DRY_RUN=1
+    STOW_ONLY=0
+    SELECTED_AGENTS='codex, claude, pi, omp, codex'
+    out_dry=$(install_agents 2>&1) || exit 1
+    for official_source in \
+      https://chatgpt.com/codex/install.sh \
+      https://claude.ai/install.sh \
+      https://pi.dev/install.sh \
+      https://omp.sh/install; do
+      assert_contains "$out_dry" "$official_source" || exit 1
     done
+    test ! -s "$dl_log" || exit 1
+    test ! -s "$exec_log" || exit 1
+    test ! -d "$SANDBOX/agents" || exit 1
+
+    # 2. --dry-run with no agents selected prints nothing
+    SELECTED_AGENTS=''
+    out_empty_dry=$(install_agents 2>&1) || exit 1
+    test -z "$out_empty_dry" || exit 1
+
+    # 3. --stow-only skips agent installation even when agents are selected
+    DRY_RUN=0
+    STOW_ONLY=1
+    SELECTED_AGENTS='codex,claude,pi,omp'
+    out_stow_only=$(install_agents 2>&1) || exit 1
+    test -z "$out_stow_only" || exit 1
+    test ! -s "$dl_log" || exit 1
+    test ! -s "$exec_log" || exit 1
 
     cleanup
     trap - EXIT
+    exit 0
+  ) || return 1
+  return 0
+}
+
+
+agents_failure_handling_and_partial_download_case() {
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+    test_home=$(make_home)
+    HOME="$test_home"
+    PHYSICAL_HOME="$test_home"
+    acquire_lock || exit 1
+    trap 'cleanup' EXIT
+
+    # 1. Downloader writes partial script and exits non-zero -> partial file never executed, subsequent agents skipped
+    partial_marker="$ROOT/partial_script_executed"
+    dl_log="$ROOT/agents_fail_dl.log"
+    : > "$dl_log"
+    partial_dl="$ROOT/fake_agent_dl_partial.sh"
+    cat << EOF > "$partial_dl"
+#!/bin/bash
+printf '%s\n' "\$1" >> "$dl_log"
+printf 'touch "%s"\n' "$partial_marker" > "\$2"
+exit 22
+EOF
+    chmod +x "$partial_dl"
+    export KAISIAN_AGENT_DOWNLOADER="$partial_dl"
+
+    SELECTED_AGENTS='codex,pi'
+    out_dl_fail=$(LANGUAGE=en install_agents 2>&1)
+    test $? -ne 0 || exit 1
+    assert_not_exists "$partial_marker" || exit 1
+    test "$(wc -l < "$dl_log" | tr -d ' ')" -eq 1 || exit 1
+
+    # 2. Downloader exits 0 but produces empty file -> fails without executing or continuing
+    : > "$dl_log"
+    empty_dl="$ROOT/fake_agent_dl_empty.sh"
+    cat << EOF > "$empty_dl"
+#!/bin/bash
+printf '%s\n' "\$1" >> "$dl_log"
+: > "\$2"
+exit 0
+EOF
+    chmod +x "$empty_dl"
+    export KAISIAN_AGENT_DOWNLOADER="$empty_dl"
+
+    SELECTED_AGENTS='codex,pi'
+    out_empty_fail=$(LANGUAGE=zh-TW install_agents 2>&1)
+    test $? -ne 0 || exit 1
+    test "$(wc -l < "$dl_log" | tr -d ' ')" -eq 1 || exit 1
+
+    # 3. Second agent installer exits non-zero -> first runs, second fails with status, third never downloads/runs
+    : > "$dl_log"
+    exec_order="$ROOT/agents_fail_order.log"
+    : > "$exec_order"
+    export KAISIAN_TEST_FAIL_DL_LOG="$dl_log"
+    export KAISIAN_TEST_EXEC_ORDER="$exec_order"
+    step_dl="$ROOT/fake_agent_dl_step.sh"
+    cat << 'EOF' > "$step_dl"
+#!/bin/bash
+set -u
+printf '%s\n' "$1" >> "$KAISIAN_TEST_FAIL_DL_LOG"
+case "$1" in
+  *claude.ai*)
+    printf 'printf "claude\\n" >> "%s"\nprintf "upstream-agent-failure\\n" >&2\nexit 42\n' "$KAISIAN_TEST_EXEC_ORDER" > "$2"
+    ;;
+  *)
+    printf 'printf "other\\n" >> "%s"\nexit 0\n' "$KAISIAN_TEST_EXEC_ORDER" > "$2"
+    ;;
+esac
+EOF
+    chmod +x "$step_dl"
+    export KAISIAN_AGENT_DOWNLOADER="$step_dl"
+
+    SELECTED_AGENTS='codex,claude,pi'
+    out_step_fail=$(LANGUAGE=en install_agents 2>&1)
+    test $? -ne 0 || exit 1
+    assert_contains "$out_step_fail" 'upstream-agent-failure' || exit 1
+    test "$(wc -l < "$dl_log" | tr -d ' ')" -eq 2 || exit 1
+    test "$(wc -l < "$exec_order" | tr -d ' ')" -eq 2 || exit 1
+    if assert_contains "$(cat "$dl_log")" "pi.dev"; then
+      exit 1
+    fi
+
+    cleanup
+    trap - EXIT
+    exit 0
+  ) || return 1
+  return 0
+}
+
+prompt_preferences_cli_and_partial_update_case() {
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+
+    test_home=$(make_home)
+    fake_tools=$(make_fake_bin)
+    make_behavioral_mock_stow "$fake_tools"
+    cat << 'EOF' > "$fake_tools/fzf"
+#!/bin/bash
+exit 0
+EOF
+    chmod +x "$fake_tools/fzf"
+    cat << 'EOF' > "$fake_tools/brew"
+#!/bin/bash
+exit 0
+EOF
+    chmod +x "$fake_tools/brew"
+    export KAISIAN_BREW_EXEC="$fake_tools/brew"
+
+    remote_repo=$(make_remote_repo)
+    map_file="$ROOT/fake-map-prompt-prefs.txt"
+    printf 'https://github.com/taiansu/dotfiles=%s\n' "$remote_repo" > "$map_file"
+
+    export KAISIAN_GIT_EXEC="$FAKE_GIT"
+    export KAISIAN_FAKE_GIT_MAP="$map_file"
+    export KAISIAN_GIT_TRACE_LOG="$TRACE_LOG"
+    export KAISIAN_STOW_EXEC="$fake_tools/stow"
+    export KAISIAN_FZF_EXEC="$fake_tools/fzf"
+
+    prefs_file="$test_home/.config/zsh/kaisian-prompt.zsh"
+    local_zsh="$test_home/.config/zsh/local.zsh"
+
+    # 1. No prompt flags when prefs file is absent -> does not create kaisian-prompt.zsh
+    (
+      HOME="$test_home"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main
+    ) || exit 1
+    assert_not_exists "$prefs_file" || exit 1
+
+    # 2. Existing local.zsh and kaisian-prompt.zsh remain untouched when no prompt flags are passed
+    mkdir -p "$test_home/.config/zsh"
+    printf "export PROMPT_CHAR='>'\n" > "$local_zsh"
+    printf "# custom note\nKAISIAN_PROMPT_MULTILINE=true\n" > "$prefs_file"
+    local_ino_before=$(/usr/bin/stat -f '%i' "$local_zsh")
+    prefs_ino_before=$(/usr/bin/stat -f '%i' "$prefs_file")
+    (
+      HOME="$test_home"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main
+    ) || exit 1
+    test "$(cat "$local_zsh")" = "export PROMPT_CHAR='>'" || exit 1
+    test "$(/usr/bin/stat -f '%i' "$local_zsh")" = "$local_ino_before" || exit 1
+    test "$(cat "$prefs_file")" = "$(printf '# custom note\nKAISIAN_PROMPT_MULTILINE=true')" || exit 1
+    test "$(/usr/bin/stat -f '%i' "$prefs_file")" = "$prefs_ino_before" || exit 1
+
+    # 3. Single flag on fresh state writes only that key
+    rm -f "$prefs_file"
+    (
+      HOME="$test_home"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --multiline true
+    ) || exit 1
+    test -f "$prefs_file" && test ! -L "$prefs_file" || exit 1
+    test "$(cat "$prefs_file")" = 'KAISIAN_PROMPT_MULTILINE=true' || exit 1
+    test "$(/usr/bin/stat -f '%Lp' "$prefs_file")" = '644' || exit 1
+
+    # 4. Partial update with --show-time=false preserves KAISIAN_PROMPT_MULTILINE=true
+    (
+      HOME="$test_home"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --show-time=false
+    ) || exit 1
+    test "$(cat "$prefs_file")" = "$(printf 'KAISIAN_PROMPT_MULTILINE=true\nKAISIAN_PROMPT_SHOW_TIME=false')" || exit 1
+
+    # 5. Partial update with --multiline=false preserves KAISIAN_PROMPT_SHOW_TIME=false
+    (
+      HOME="$test_home"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --multiline=false
+    ) || exit 1
+    test "$(cat "$prefs_file")" = "$(printf 'KAISIAN_PROMPT_MULTILINE=false\nKAISIAN_PROMPT_SHOW_TIME=false')" || exit 1
+
+    # 6. --stow-only applies explicit prompt preferences and preserves unrelated local.zsh
+    (
+      HOME="$test_home"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --stow-only --multiline true --show-time true
+    ) || exit 1
+    test "$(cat "$prefs_file")" = "$(printf 'KAISIAN_PROMPT_MULTILINE=true\nKAISIAN_PROMPT_SHOW_TIME=true')" || exit 1
+    test "$(cat "$local_zsh")" = "export PROMPT_CHAR='>'" || exit 1
+    test "$(/usr/bin/stat -f '%i' "$local_zsh")" = "$local_ino_before" || exit 1
+
+    # 7. Partial update merges only recognized literal boolean assignments without evaluating content
+    pwned_marker="$test_home/pwned_eval_marker"
+    cat << EOF > "$prefs_file"
+# comment line
+
+\$(touch "$pwned_marker")
+\`touch "$pwned_marker"\`
+KAISIAN_PROMPT_MULTILINE=false
+KAISIAN_PROMPT_SHOW_TIME=1
+OTHER_KEY=true
+EOF
+    (
+      HOME="$test_home"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --show-time false
+    ) || exit 1
+    assert_not_exists "$pwned_marker" || exit 1
+    test "$(cat "$prefs_file")" = "$(printf 'KAISIAN_PROMPT_MULTILINE=false\nKAISIAN_PROMPT_SHOW_TIME=false')" || exit 1
+
+    # 8. --dry-run describes intended merged writes with zero config mutations
+    dry_before=$(cat "$prefs_file")
+    dry_ino_before=$(/usr/bin/stat -f '%i' "$prefs_file")
+    out_dry=$(
+      HOME="$test_home"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --dry-run --multiline true
+    ) || exit 1
+    test "$(cat "$prefs_file")" = "$dry_before" || exit 1
+    test "$(/usr/bin/stat -f '%i' "$prefs_file")" = "$dry_ino_before" || exit 1
+
+    # 9. Absolute XDG_CONFIG_HOME is honored; default HOME/.config file is untouched
+    custom_xdg="$test_home/custom-xdg-config"
+    custom_prefs="$custom_xdg/zsh/kaisian-prompt.zsh"
+    out_xdg_dry=$(
+      HOME="$test_home"
+      XDG_CONFIG_HOME="$custom_xdg"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --dry-run --multiline=false --show-time=true
+    ) || exit 1
+    assert_not_exists "$custom_prefs" || exit 1
+
+    (
+      HOME="$test_home"
+      XDG_CONFIG_HOME="$custom_xdg"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --multiline=false --show-time=true
+    ) || exit 1
+    test -f "$custom_prefs" && test ! -L "$custom_prefs" || exit 1
+    test "$(cat "$custom_prefs")" = "$(printf 'KAISIAN_PROMPT_MULTILINE=false\nKAISIAN_PROMPT_SHOW_TIME=true')" || exit 1
+    test "$(cat "$prefs_file")" = "$dry_before" || exit 1
+
+    exit 0
+  ) || return 1
+  return 0
+}
+
+prompt_preferences_output_path_hazards_case() {
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+
+    fake_tools=$(make_fake_bin)
+    make_behavioral_mock_stow "$fake_tools"
+    cat << 'EOF' > "$fake_tools/fzf"
+#!/bin/bash
+exit 0
+EOF
+    chmod +x "$fake_tools/fzf"
+    cat << 'EOF' > "$fake_tools/brew"
+#!/bin/bash
+exit 0
+EOF
+    chmod +x "$fake_tools/brew"
+    export KAISIAN_BREW_EXEC="$fake_tools/brew"
+
+    remote_repo=$(make_remote_repo)
+    map_file="$ROOT/fake-map-prompt-hazards.txt"
+    printf 'https://github.com/taiansu/dotfiles=%s\n' "$remote_repo" > "$map_file"
+
+    export KAISIAN_GIT_EXEC="$FAKE_GIT"
+    export KAISIAN_FAKE_GIT_MAP="$map_file"
+    export KAISIAN_GIT_TRACE_LOG="$TRACE_LOG"
+    export KAISIAN_STOW_EXEC="$fake_tools/stow"
+    export KAISIAN_FZF_EXEC="$fake_tools/fzf"
+
+    # 1. Relative, root, or dot-dot XDG_CONFIG_HOME fails before any checkout mutation
+    for bad_xdg in "relative/xdg" "/" "$ROOT/a/../b" "$ROOT/a//b"; do
+      h_xdg=$(make_home)
+      if (
+        HOME="$h_xdg"
+        XDG_CONFIG_HOME="$bad_xdg"
+        PATH="$fake_tools:/usr/bin:/bin"
+        main --repo taiansu/dotfiles --ref main --multiline true
+      ) >/dev/null 2>&1; then
+        exit 1
+      fi
+      assert_not_exists "$h_xdg/.dotfiles" || exit 1
+    done
+
+    # 2. Symlink parent (~/.config or ~/.config/zsh) and non-directory parent fail before mutation
+    for parent_hazard in symlink_config symlink_zsh file_zsh; do
+      h_par=$(make_home)
+      real_outside=$(mktemp -d "$ROOT/real-outside.XXXXXX")
+      case "$parent_hazard" in
+        symlink_config)
+          ln -s "$real_outside" "$h_par/.config"
+          ;;
+        symlink_zsh)
+          mkdir -p "$h_par/.config"
+          ln -s "$real_outside" "$h_par/.config/zsh"
+          ;;
+        file_zsh)
+          mkdir -p "$h_par/.config"
+          printf 'not-a-dir\n' > "$h_par/.config/zsh"
+          ;;
+      esac
+      if (
+        HOME="$h_par"
+        PATH="$fake_tools:/usr/bin:/bin"
+        main --repo taiansu/dotfiles --ref main --multiline true
+      ) >/dev/null 2>&1; then
+        exit 1
+      fi
+      assert_not_exists "$h_par/.dotfiles" || exit 1
+      assert_not_exists "$real_outside/zsh/kaisian-prompt.zsh" || exit 1
+      assert_not_exists "$real_outside/kaisian-prompt.zsh" || exit 1
+    done
+
+    # 3. Symlink leaf (live or dangling) and non-regular leaf (directory or FIFO) fail before mutation
+    for leaf_hazard in live_symlink dangling_symlink dir_leaf fifo_leaf; do
+      h_leaf=$(make_home)
+      mkdir -p "$h_leaf/.config/zsh"
+      prefs_leaf="$h_leaf/.config/zsh/kaisian-prompt.zsh"
+      outside_file="$ROOT/outside-target-$leaf_hazard"
+      printf 'precious\n' > "$outside_file"
+      case "$leaf_hazard" in
+        live_symlink)
+          ln -s "$outside_file" "$prefs_leaf"
+          ;;
+        dangling_symlink)
+          ln -s "$ROOT/nonexistent-$leaf_hazard" "$prefs_leaf"
+          ;;
+        dir_leaf)
+          mkdir -p "$prefs_leaf"
+          ;;
+        fifo_leaf)
+          mkfifo "$prefs_leaf"
+          ;;
+      esac
+      if (
+        HOME="$h_leaf"
+        PATH="$fake_tools:/usr/bin:/bin"
+        main --repo taiansu/dotfiles --ref main --show-time false
+      ) >/dev/null 2>&1; then
+        exit 1
+      fi
+      assert_not_exists "$h_leaf/.dotfiles" || exit 1
+      test "$(cat "$outside_file")" = 'precious' || exit 1
+    done
+
+    # 4. Overlap with LOCK_DIR, CHECKOUT_DIR, or STATE_ROOT fails before mutation
+    uid=$(/usr/bin/id -u)
+    lock_dir="/private/tmp/kaisian-$uid.lock"
+    h_ov=$(make_home)
+    out_lock_ov=$(
+      HOME="$h_ov"
+      XDG_CONFIG_HOME="$lock_dir"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --multiline true 2>&1
+    )
+    test $? -ne 0 || exit 1
+    assert_not_exists "$h_ov/.dotfiles" || exit 1
+
+    if (
+      HOME="$h_ov"
+      XDG_CONFIG_HOME="$h_ov/.dotfiles"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --multiline true
+    ) >/dev/null 2>&1; then
+      exit 1
+    fi
+    assert_not_exists "$h_ov/.dotfiles" || exit 1
+
+    if (
+      HOME="$h_ov"
+      XDG_CONFIG_HOME="$h_ov/.local/state/kaisian"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --multiline true
+    ) >/dev/null 2>&1; then
+      exit 1
+    fi
+    assert_not_exists "$h_ov/.dotfiles" || exit 1
+
+    # 5. Selected stow target collision vs unselected stow package
+    collision_repo=$(mktemp -d "$ROOT/collision-remote.XXXXXX")
+    (
+      cd -P "$collision_repo" || exit 1
+      git init -q
+      git config user.email "test@example.com"
+      git config user.name "Test User"
+      mkdir -p shell/dot-config/zsh colliding/dot-config/zsh
+      printf 'zshrc\n' > shell/dot-zshrc
+      printf 'aliasrc\n' > shell/dot-config/zsh/aliasrc
+      printf 'stowed-prompt-prefs\n' > colliding/dot-config/zsh/kaisian-prompt.zsh
+      cat << 'JSON' > .kaisian.json
+{
+  "schema": 1,
+  "groups": [
+    { "name": "shell", "description": { "en": "Shell", "zh-TW": "Shell" } },
+    { "name": "colliding", "description": { "en": "Colliding", "zh-TW": "Colliding" } }
+  ],
+  "profiles": { "default": ["shell", "colliding"] }
+}
+JSON
+      git add .
+      git commit -q -m "collision fixture"
+      git branch -M main
+    ) || exit 1
+    printf 'https://github.com/taiansu/dotfiles=%s\n' "$collision_repo" > "$map_file"
+
+    # 5a. When colliding package is selected, preflight rejects before moving conflicts or stowing
+    h_col=$(make_home)
+    printf 'existing-zshrc\n' > "$h_col/.zshrc"
+    zshrc_ino=$(/usr/bin/stat -f '%i' "$h_col/.zshrc")
+    if (
+      HOME="$h_col"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --yes --multiline true
+    ) >/dev/null 2>&1; then
+      exit 1
+    fi
+    # Existing .zshrc conflict was NOT moved and nothing was stowed or written
+    test -f "$h_col/.zshrc" && test ! -L "$h_col/.zshrc" || exit 1
+    test "$(/usr/bin/stat -f '%i' "$h_col/.zshrc")" = "$zshrc_ino" || exit 1
+    assert_not_exists "$h_col/.config/zsh/kaisian-prompt.zsh" || exit 1
+    assert_not_exists "$h_col/.config/zsh/aliasrc" || exit 1
+
+    # 5b. When colliding package is unselected (--groups shell), install succeeds and writes prefs
+    (
+      HOME="$h_col"
+      PATH="$fake_tools:/usr/bin:/bin"
+      main --repo taiansu/dotfiles --ref main --yes --groups shell --multiline true --show-time false
+    ) || exit 1
+    test -L "$h_col/.zshrc" || exit 1
+    test -L "$h_col/.config/zsh/aliasrc" || exit 1
+    test -f "$h_col/.config/zsh/kaisian-prompt.zsh" && test ! -L "$h_col/.config/zsh/kaisian-prompt.zsh" || exit 1
+    test "$(cat "$h_col/.config/zsh/kaisian-prompt.zsh")" = "$(printf 'KAISIAN_PROMPT_MULTILINE=true\nKAISIAN_PROMPT_SHOW_TIME=false')" || exit 1
+
     exit 0
   ) || return 1
   return 0
@@ -6867,6 +7470,7 @@ run_case 'two prompt groups selected triggers prompt_conflict' prompt_conflict_c
 run_case 'cli malformed --font, --brew, and --langs values fail' cli_invalid_options_case
 run_case 'custom Homebrew formulae and casks resolve before Brewfile generation' custom_brew_resolution_case
 run_case 'generated Brewfile, mise.toml, and font file content' generated_install_inputs_and_font_content_case
+run_case 'selected Homebrew taps, scoped trust, deduplication, and invalid declarations' brew_tap_selection_and_validation_case
 run_case 'brew bundle and mise install execution, --stow-only, and --dry-run' install_execution_and_flags_case
 run_case 'bootstrap fake brew records install git stow only for missing ones' bootstrap_fake_brew_records_missing_case
 run_case 'schema 2 features manifest parsing and validation failures' features_manifest_parsing_and_validation_failures_case
@@ -6878,6 +7482,56 @@ run_case 'feature notes printed in selected locale' feature_notes_locale_case
 run_case 'feature brewfile cask inclusion when feature selected' feature_brewfile_cask_inclusion_case
 run_case 'custom --langs validation, deduplication, and mise generation' custom_langs_and_validation_case
 run_case 'manifest preview shape violations fail' manifest_preview_shape_violations_case
-run_case 'font nerd_font must be a bare Nerd Fonts asset name' font_nerd_font_manifest_case
+font_nerd_font_manifest_case() {
+  checkout="$ROOT/checkout_nerd_font"
+  mkdir -p "$checkout/home" "$checkout/prompt-default"
+
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+    test_home=$(make_home)
+    HOME="$test_home"
+    acquire_lock || exit 1
+    trap 'cleanup' EXIT
+
+    manifest_with_nerd_font() {
+      printf '{"schema":2,"groups":[{"name":"home","description":{"en":"Home","zh-TW":"Home"}},{"name":"prompt-default","kind":"prompt","description":{"en":"Prompt","zh-TW":"Prompt"}}],"profiles":{"default":["home","prompt-default"]},"fonts":[{"cask":"font-blex-mono-nerd-font","family":"BlexMono NFM",%s"description":{"en":"BlexMono","zh-TW":"BlexMono"}}]}\n' "$1" > "$SANDBOX/test_manifest.json"
+    }
+
+    # Windows consumes nerd_font separately; the shared planner still emits its
+    # established cask/family table for all platforms.
+    manifest_with_nerd_font '"nerd_font":"IBMPlexMono",'
+    plan_manifest "$SANDBOX/test_manifest.json" "$checkout" || exit 1
+    test "$(cat "$SANDBOX/fonts.tsv")" = "$(printf 'font-blex-mono-nerd-font\tBlexMono NFM')" || exit 1
+
+    manifest_with_nerd_font ''
+    plan_manifest "$SANDBOX/test_manifest.json" "$checkout" || exit 1
+    test "$(cat "$SANDBOX/fonts.tsv")" = "$(printf 'font-blex-mono-nerd-font\tBlexMono NFM')" || exit 1
+
+    for bad in '"../IBMPlexMono"' '"IBM Plex"' '""' '42' '["IBMPlexMono"]' '"IBMPlexMono\n"'; do
+      manifest_with_nerd_font "\"nerd_font\": $bad,"
+      if out=$(plan_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1); then
+        printf 'nerd_font %s accepted\n' "$bad" >&2
+        exit 1
+      fi
+      assert_contains "$out" "'nerd_font'" || {
+        printf 'nerd_font %s failed for another reason: %s\n' "$bad" "$out" >&2
+        exit 1
+      }
+    done
+
+    cleanup
+    trap - EXIT
+    exit 0
+  ) || return 1
+  return 0
+}
+
+run_case 'cli --agents selection, trimming, deduplication, and validation' agents_selection_and_validation_case
+run_case '--agents --dry-run and --stow-only behavior' agents_dry_run_and_stow_only_case
+run_case '--agents downloader failure, partial download non-execution, and step abort' agents_failure_handling_and_partial_download_case
+run_case 'prompt preferences CLI flags, no-flag preservation, partial updates, --stow-only, --dry-run, and XDG_CONFIG_HOME' prompt_preferences_cli_and_partial_update_case
+run_case 'prompt preferences output path hazards and selected stow target collisions' prompt_preferences_output_path_hazards_case
+run_case 'optional Windows nerd_font metadata is validated by the common planner' font_nerd_font_manifest_case
 printf '%s passed; %s failed\n' "$PASS" "$FAIL"
 test "$FAIL" -eq 0

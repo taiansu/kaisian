@@ -182,14 +182,14 @@ Describe 'Invoke-Kaisian' {
 }
 
 Describe 'script parameters' {
-  It 'binds named options and collects everything after -- for setup.sh' {
-    $source = Get-Content -Raw (Join-Path $PSScriptRoot '..' 'setup.ps1')
-    $probe = [scriptblock]::Create(($source -replace '(?s)\r?\nif \(\$env:KAISIAN_TESTING -ne ''1''\).*$', '') + "`n[pscustomobject]@{ NerdFont = `$NerdFont; FontFamily = `$FontFamily; Skip = [bool]`$SkipTerminalUpgrade; Distro = `$Distro; SetupArgs = `$SetupArgs }")
-    $bound = & $probe -NerdFont 'SourceCodePro' -FontFamily 'SauceCodePro NFM' -SkipTerminalUpgrade -- --yes --brew 'ripgrep,fzf' --lang zh-TW
-    $bound.NerdFont | Should -Be 'SourceCodePro'
-    $bound.FontFamily | Should -Be 'SauceCodePro NFM'
-    $bound.Skip | Should -BeTrue
-    $bound.Distro | Should -Be 'Ubuntu'
-    $bound.SetupArgs | Should -Be @('--yes', '--brew', 'ripgrep,fzf', '--lang', 'zh-TW')
+  It 'binds named options and collects everything after -- through setup.ps1 itself' {
+    $setupPath = Join-Path $PSScriptRoot '..' 'setup.ps1'
+    . $setupPath -NerdFont 'SourceCodePro' -FontFamily 'SauceCodePro NFM' `
+      -SkipTerminalUpgrade -Distro 'Debian' -- --yes --brew 'ripgrep,fzf' --lang zh-TW
+    $NerdFont | Should -Be 'SourceCodePro'
+    $FontFamily | Should -Be 'SauceCodePro NFM'
+    [bool]$SkipTerminalUpgrade | Should -BeTrue
+    $Distro | Should -Be 'Debian'
+    $SetupArgs | Should -Be @('--yes', '--brew', 'ripgrep,fzf', '--lang', 'zh-TW')
   }
 }
