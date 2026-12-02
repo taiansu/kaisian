@@ -4,7 +4,6 @@
   "compatibility_date": "2026-09-05",
   "routes": [{ "pattern": "kaisian.phx.tw", "custom_domain": true }],
   "rules": [
-    { "type": "Text", "globs": ["**/*.html", "**/*.svg"], "fallthrough": false },
-    { "type": "Data", "globs": ["**/*.ps1"], "fallthrough": false }
+    { "type": "Text", "globs": ["**/*.html", "**/*.svg", "**/*.sh"], "fallthrough": false }
   ]
 }

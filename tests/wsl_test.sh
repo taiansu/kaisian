@@ -1,6 +1,6 @@
 #!/bin/bash
-# Exercises setup.sh's WSL path in Ubuntu. The fixture repository is created locally;
-# only apt and the GNU Stow source archive need network access in the full e2e mode.
+# Exercises setup.sh's Ubuntu path in a fresh Ubuntu container. The fixture repository
+# is created locally; full e2e only needs apt and the GNU Stow source archive.
 set -u
 
 TESTS=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)

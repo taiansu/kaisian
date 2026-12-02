@@ -86,6 +86,7 @@
       gap: 20px;
     }
     .lang-link {
+      display: inline-block;
       background: transparent;
       border: none;
       padding: 4px 0;
@@ -95,6 +96,7 @@
       letter-spacing: .08em;
       text-transform: uppercase;
       color: var(--muted);
+      text-decoration: none;
       cursor: pointer;
       border-bottom: 2px solid transparent;
       transition: color 0.15s, border-color 0.15s;
@@ -105,6 +107,58 @@
     .lang-link.active {
       color: var(--text);
       border-bottom: 2px solid var(--text);
+    }
+    .guide-panel {
+      margin: 0 0 32px;
+      padding: 20px 24px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+    }
+    .guide-panel h2,
+    .guide-panel h3 {
+      margin: 0 0 8px;
+      font-weight: 500;
+    }
+    .guide-panel h2 { font-size: 22px; }
+    .guide-panel h3 { margin-top: 18px; font-size: 17px; }
+    .guide-panel p { margin: 8px 0; }
+    .guide-panel a {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+    .guide-steps {
+      margin: 16px 0 0;
+      padding-left: 24px;
+    }
+    .guide-steps > li { padding-left: 4px; }
+    .guide-steps > li + li { margin-top: 18px; }
+    .guide-panel code,
+    .guide-panel pre {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .guide-panel pre {
+      margin: 8px 0;
+      padding: 12px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .ubuntu-download-command {
+      margin: 8px 0;
+      padding: 12px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    @media (max-width: 768px) {
+      .guide-panel { padding: 16px; }
     }
     .nav-group {
       display: flex;
@@ -508,51 +562,6 @@
       color: #e88a80;
       margin-top: 6px;
     }
-    .windows-download-panel {
-      margin: 0 0 32px;
-      padding: 20px 24px;
-      background: var(--panel);
-      border: 1px solid var(--line);
-    }
-    .windows-download-panel h2,
-    .windows-download-panel h3 {
-      margin: 0 0 8px;
-      font-weight: 500;
-    }
-    .windows-download-panel h2 { font-size: 22px; }
-    .windows-download-panel h3 { margin-top: 18px; font-size: 17px; }
-    .windows-download-panel p { margin: 8px 0; }
-    .windows-download-panel a {
-      color: var(--accent);
-      text-decoration: underline;
-    }
-    .windows-download-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 20px;
-      margin: 12px 0;
-    }
-    .windows-download-panel code,
-    .windows-download-panel pre {
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 13px;
-      overflow-wrap: anywhere;
-    }
-    .windows-download-panel pre {
-      margin: 8px 0;
-      padding: 12px;
-      border: 1px solid var(--line);
-      background: var(--bg);
-      white-space: pre-wrap;
-      word-break: break-all;
-    }
-    #windows-download-status {
-      color: var(--muted);
-      font-size: 14px;
-    }
-    @media (max-width: 768px) {
-      .windows-download-panel { padding: 16px; }
-    }
     .command-panel {
       background: var(--panel);
       border: 1px solid var(--line);
@@ -698,6 +707,18 @@
       outline-offset: 2px;
     }
     @media (max-width: 768px) {
+      .nav-container {
+        flex-wrap: wrap;
+        row-gap: 12px;
+        padding: 12px 16px;
+      }
+      .nav-links {
+        flex: 1 1 100%;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+      }
+      .nav-group { gap: 12px; }
       #sections {
         grid-template-columns: 1fr;
       }
@@ -725,11 +746,12 @@
       </div>
       <nav class="nav-links" aria-label="Settings">
         <span class="nav-group" role="group" id="platform-group" aria-label="Platform">
-          <button type="button" class="lang-link" data-platform="mac">macOS</button>
-          <button type="button" class="lang-link" data-platform="windows">Windows</button>
+          <a class="lang-link" data-page="macos" href="/macos">macOS</a>
+          <a class="lang-link" data-page="ubuntu" href="/ubuntu">Ubuntu</a>
+          <a class="lang-link" data-page="windows" href="/windows">Windows</a>
         </span>
         <span class="nav-divider" aria-hidden="true"></span>
-        <span class="nav-group" role="group" aria-label="Language">
+        <span class="nav-group" role="group" id="language-group" aria-label="Language">
           <button type="button" class="lang-link active" data-lang="en">EN</button>
           <button type="button" class="lang-link" data-lang="zh-TW">繁體中文</button>
         </span>
@@ -755,22 +777,33 @@
       <p id="intro"></p>
     </div>
 
-    <section id="windows-download" class="windows-download-panel" aria-labelledby="windows-download-title" hidden>
-      <h2 id="windows-download-title"></h2>
-      <p id="windows-download-intro"></p>
-      <p id="windows-download-status" role="status"></p>
-      <div id="windows-download-ready" hidden>
-        <div class="windows-download-links">
-          <a id="windows-download-link" download></a>
-          <a id="windows-source-link"></a>
-        </div>
-        <h3 id="windows-checksum-heading"></h3>
-        <p id="windows-checksum-instruction"></p>
-        <pre><code id="windows-checksum-command"></code></pre>
-        <p><strong id="windows-expected-hash-label"></strong><br><code id="windows-expected-hash"></code></p>
-        <h3 id="windows-review-heading"></h3>
-        <p id="windows-review-text"></p>
-      </div>
+    <section id="windows-guide" class="guide-panel" aria-labelledby="windows-guide-title" hidden>
+      <h2 id="windows-guide-title"></h2>
+      <p id="windows-guide-intro"></p>
+      <ol class="guide-steps">
+        <li>
+          <strong id="windows-step-one-title"></strong>
+          <p id="windows-step-one-body"></p>
+          <pre><code id="windows-install-command"></code></pre>
+          <p id="windows-upgrade-command"></p>
+        </li>
+        <li>
+          <strong id="windows-step-two-title"></strong>
+          <p id="windows-step-two-body"></p>
+        </li>
+        <li>
+          <strong id="windows-step-three-title"></strong>
+          <p id="windows-step-three-body"></p>
+        </li>
+      </ol>
+    </section>
+    <section id="ubuntu-download-panel" class="guide-panel" aria-labelledby="ubuntu-download-title" hidden>
+      <h2 id="ubuntu-download-title"></h2>
+      <p id="ubuntu-download-intro"></p>
+      <p><a id="ubuntu-review-link" href="/setup.sh" target="_blank" rel="noopener"></a></p>
+      <p id="ubuntu-download-label"></p>
+      <pre class="ubuntu-download-command"><code id="ubuntu-download-command"></code></pre>
+      <p id="ubuntu-run-instructions"></p>
     </section>
     <p id="status" role="status"></p>
 
@@ -818,7 +851,7 @@
     const DOTFILES_REF = DOTFILES_REF_META?.content ?? null;
     const INVALID_DOTFILES_REF = DOTFILES_REF_META !== null && !/^[0-9a-fA-F]{40}$/.test(DOTFILES_REF);
     const DEFAULT_MANIFEST_URL = IS_LOCAL
-      ? "fixtures/manifest.json"
+      ? "/fixtures/manifest.json"
       : DOTFILES_REF_META
         ? `https://raw.githubusercontent.com/taiansu/dotfiles/${encodeURIComponent(DOTFILES_REF)}/.kaisian.json`
         : REMOTE_MANIFEST_URL;
@@ -852,22 +885,25 @@
     const CUSTOM_TOOL_NAME = /^[a-z0-9][a-z0-9._@+-]*$/;
     const PUA_REGEX = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFF}]/u;
     const PUA_GLOBAL_REGEX = /([\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFF}]+)/gu;
-    const WINDOWS_DOWNLOAD_SHA256 = /^[0-9a-f]{64}$/;
-    const UNSAFE_PS_FONT_FAMILY = /[\u0000-\u001f\u007f-\u009f\u2018-\u201f\u2028\u2029]/u;
+    const SETUP_SCRIPT_URL = new URL("/setup.sh", location.origin).href;
 
     const messages = {
       en: {
         headline: "A few simple choices.<br>Get a <span class=\"accent\">pro</span> setup.",
+        headlineUbuntu: "A Linux setup, <span class=\"accent\">your</span> way.",
+        headlineWindows: "Prepare Windows for Ubuntu.",
         intro: "Curated prompts, fonts, and tools — years of tuning, one page of choices.",
+        introUbuntu: "Choose your shell and development tools for native Ubuntu or Ubuntu in WSL. Run the setup inside Ubuntu as your regular Linux user.",
+        introWindows: "Three Windows Terminal and WSL steps, then finish setup inside Ubuntu.",
+        platform: "Platform",
         language: "Language",
         pageTitle: "kaisian — Set up your Mac",
-        pageTitleWindows: "kaisian — Set up Windows + WSL",
+        pageTitleUbuntu: "kaisian — Set up Ubuntu",
+        pageTitleWindows: "kaisian — Prepare Windows for Ubuntu",
         groups: "Prompt style",
         fonts: "Font",
         systemFont: "Menlo (macOS default)",
         systemFontDetail: "Built into macOS. A fresh Ghostty setup uses 15 pt; no font download is needed.",
-        systemFontWindows: "Keep current Windows Terminal font",
-        systemFontDetailWindows: "Do not download a font or change this profile’s font setting.",
         multiline: "Two-line prompt",
         showTime: "Show time",
         previewTime: "Example prompt timestamp",
@@ -875,14 +911,12 @@
         langs: "Languages",
         agents: "AI CLI",
         features: "macOS tweaks",
-        featuresWindows: "Extras",
-        windowsTerminal: "Windows Terminal",
         alwaysInstalled: "Always installed",
         codexFootnote: "<sup>*</sup> Codex CLI: The official upstream installer may modify your shell profile and <code>PATH</code>, including stowed dotfiles.",
         piFootnote: "<sup>**</sup> Pi: Needs Node.js &gt;=22.19 and npm; the <a href=\"https://pi.dev/\" target=\"_blank\" rel=\"noopener\">official installer</a> can prompt about prerequisites, reinstall/migration, and launch.",
         otherBrewLabel: "Other Homebrew tools (comma separated)",
         otherBrewHelp: "Official Homebrew formula and cask names only; third-party taps using <code>/</code> are not supported. Names follow the same 64-character format rules below. Before applying dotfiles, the installer asks Homebrew to verify and classify each name. <a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">Browse packages</a>.",
-        otherBrewHelpWindows: "Official Homebrew formula names only; casks are macOS-only and are rejected in WSL, and third-party taps using <code>/</code> are not supported. Names follow the same 64-character format rules below. Before applying dotfiles, the installer asks Homebrew to verify each name. <a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">Browse packages</a>.",
+        otherBrewHelpUbuntu: "Official Homebrew formula names only; casks are macOS-only and are not available on Ubuntu. Third-party taps using <code>/</code> are not supported. Names follow the same 64-character format rules below. Before applying dotfiles, the installer asks Homebrew to verify each name. <a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">Browse packages</a>.",
         otherToolsLabel: "Other mise tools (comma separated)",
         otherToolsHelp: "Names must start with a lowercase letter or number, use only lowercase letters, numbers, <code>. _ @ + -</code>, contain no <code>..</code>, and be at most 64 characters. Installation also checks the <a href=\"https://mise.jdx.dev/registry.html\" target=\"_blank\" rel=\"noopener\">mise registry</a>.",
         invalidNames: "Invalid names",
@@ -890,37 +924,32 @@
         invalidBrewPrompt: "Fix invalid Homebrew package names before generating the install command.",
         invalidLangPrompt: "Fix invalid mise tool names before generating the install command.",
         homebrewDescription: "Package manager for macOS",
-        homebrewDescriptionWindows: "Package manager, installed inside WSL",
+        homebrewDescriptionUbuntu: "Package manager for Linux",
         gitDescription: "Distributed version control system",
         stowDescription: "Symlink manager for dotfiles",
         miseDescription: "Programming language and tool version manager",
-        wslDescription: "Ubuntu on WSL, installed if missing (asks for administrator approval)",
-        zshDescription: "Set as the default login shell in WSL",
-        windowsTerminalDescription: "Installed if missing, otherwise upgraded as the last step; uses the chosen font",
-        skipTerminalUpgrade: "Skip the Windows Terminal upgrade",
-        skipTerminalUpgradeHelp: "An already installed Windows Terminal is upgraded after setup finishes; the upgrade may close the window running the installer.",
-        keepDefaultTerminal: "Keep my current default terminal",
-        keepDefaultTerminalHelp: "Otherwise Windows Terminal becomes the default terminal application.",
-        none: "None",
+        zshDescriptionUbuntu: "Installed on Ubuntu and set as the default login shell.",
         commandTitle: "CURL",
-        commandTitleWindows: "POWERSHELL",
+        commandTitleUbuntu: "BASH",
         commandLabel: "Run this command in Terminal:",
-        commandLabelWindows: "After verification, run in the download folder:",
-        notice: "Review the <a href=\"https://github.com/taiansu/kaisian/blob/main/setup.sh\" target=\"_blank\" rel=\"noopener\">[installer]</a> before running it.",
-        noticeWindows: "This command uses the local file you reviewed. Requires Windows 11.",
-        windowsDownloadTitle: "Download and verify the Windows installer",
-        windowsDownloadIntro: "Download the installer file first, then verify its SHA-256 and review the plain-text source before running it.",
-        windowsDownloadLoading: "Loading the release filename and checksum…",
-        windowsDownloadReady: "Download details are available. Verify the file before running it.",
-        windowsDownloadError: "Could not load valid download details. The Windows preview and command are unavailable; reload to try again.",
-        windowsDownloadLink: "Download",
-        windowsSourceLink: "Review plain-text installer",
-        windowsChecksumHeading: "Verify the downloaded file",
-        windowsChecksumInstruction: "In PowerShell, from the folder containing the downloaded file, run Get-FileHash and compare its Hash value exactly with the full expected SHA-256 below:",
-        windowsExpectedHash: "Expected SHA-256",
-        windowsReviewHeading: "Review and security",
-        windowsReviewText: "This test file is unsigned. A matching SHA-256 confirms the release bytes, not that they are safe. If Defender, SmartScreen, or your execution policy blocks the file, stop and report the detection. Do not restore quarantined items or change security settings.",
-        invalidWindowsFontFamily: "This font family contains a PowerShell quote delimiter or control character that cannot be represented safely. Choose another font before generating a command.",
+        commandLabelUbuntu: "After downloading and reviewing the script, run this in Ubuntu:",
+        notice: "Review <a href=\"/setup.sh\" target=\"_blank\" rel=\"noopener\">setup.sh</a> before running the command.",
+        noticeUbuntu: "The command uses the local <code>kaisian-setup.sh</code> file you downloaded and reviewed.",
+        ubuntuDownloadTitle: "Download and review the installer",
+        ubuntuDownloadIntro: "In the Ubuntu shell, download the script without running it. Review the downloaded file before using the selected command below.",
+        ubuntuReviewLink: "Review setup.sh",
+        ubuntuDownloadLabel: "Type this download command inside the Ubuntu shell:",
+        ubuntuRunInstructions: "After reviewing the downloaded file, run the generated command below from the same directory. It contains your selected setup options.",
+        windowsGuideTitle: "Prepare Windows Terminal and Ubuntu",
+        windowsGuideIntro: "Already have an Ubuntu shell and don't need to change Windows? <a href=\"/ubuntu\">Go straight to the Ubuntu setup.</a>",
+        windowsStepOneTitle: "Install Windows Terminal and make it the default",
+        windowsStepOneBody: "In Command Prompt or PowerShell, install the stable version with WinGet:",
+        windowsInstallCommand: "winget install --id Microsoft.WindowsTerminal --exact --source winget",
+        windowsUpgradeCommand: "Already installed? Use <code>winget upgrade --id Microsoft.WindowsTerminal --exact --source winget</code> if you want to update. In Terminal, choose <strong>Settings → Startup → Default terminal application → Windows Terminal</strong> (not “Default profile”).",
+        windowsStepTwoTitle: "Prepare WSL and Ubuntu with Microsoft WSL Comfort",
+        windowsStepTwoBody: "Follow <a href=\"https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort\" target=\"_blank\" rel=\"noopener\">Microsoft’s official interactive instructions</a> and choose your Ubuntu distribution. If WSL requires a restart, save your work, restart and sign back in so Comfort can continue.<br><br>Only at the <strong>Linux installation plan</strong> prompt <code>Proceed with setup?</code>, type <strong>n</strong> and press Enter (the default is yes). This skips Comfort’s Linux configuration; its Windows steps continue with Cascadia Code NF, Cascadia Mono NF and a Terminal profile. If security software or policy blocks the installation, stop for review.",
+        windowsStepThreeTitle: "Open Ubuntu, then continue with kaisian",
+        windowsStepThreeBody: "In Windows Terminal open <strong>Comfort Shell - &lt;distro&gt;</strong>. Its font is Cascadia Mono NF at 13 pt. Create a Linux account if prompted. Once you see the Ubuntu prompt as your regular user, <a href=\"/ubuntu\">continue to the Ubuntu setup page</a>. Run its commands there, not in PowerShell.",
         selectGroupPrompt: "Select at least one dotfile group to generate an install command.",
         copy: "[ COPY ]",
         copied: "[ COPIED ]",
@@ -930,16 +959,20 @@
       },
       "zh-TW": {
         headline: "直覺點選，<br><span class=\"accent\">職人</span>配置",
+        headlineUbuntu: "依照<span class=\"accent\">你的方式</span>設定 Linux。",
+        headlineWindows: "先為 Ubuntu 準備 Windows。",
         intro: "精選的提示字元、字型與工具——多年調校，一行安裝。",
+        introUbuntu: "為原生 Ubuntu 或 WSL 中的 Ubuntu 選擇 shell 與開發工具，並以一般 Linux 使用者身分在 Ubuntu 內執行安裝程式。",
+        introWindows: "完成 Windows Terminal 與 WSL 的三個準備步驟，再進入 Ubuntu 完成設定。",
+        platform: "平台",
         language: "語言",
         pageTitle: "kaisian — 設定你的 Mac",
-        pageTitleWindows: "kaisian — 設定 Windows + WSL",
+        pageTitleUbuntu: "kaisian — 設定 Ubuntu",
+        pageTitleWindows: "kaisian — 為 Ubuntu 準備 Windows",
         groups: "提示字元樣式",
         fonts: "字型",
         systemFont: "Menlo（macOS 內建）",
-        systemFontDetail: "全新安裝的 Ghostty 使用 15 pt，不需另外下載字型。",
-        systemFontWindows: "保留目前的 Windows Terminal 字型",
-        systemFontDetailWindows: "不下載字型，也不修改這個終端機設定檔的字型。",
+        systemFontDetail: "macOS 內建字型。全新安裝的 Ghostty 使用 15 pt，不需另外下載字型。",
         multiline: "雙行顯示",
         showTime: "顯示時間",
         previewTime: "提示字元時間範例",
@@ -947,14 +980,12 @@
         langs: "程式語言",
         agents: "AI CLI",
         features: "macOS 調整",
-        featuresWindows: "其他選項",
-        windowsTerminal: "Windows Terminal",
         alwaysInstalled: "一律安裝",
         codexFootnote: "<sup>*</sup> Codex CLI：官方上游安裝程式可能會修改 shell 設定檔與 <code>PATH</code>（包含由 Stow 管理的設定檔）。",
         piFootnote: "<sup>**</sup> Pi：需要 Node.js &gt;=22.19 與 npm；<a href=\"https://pi.dev/\" target=\"_blank\" rel=\"noopener\">官方安裝程式</a>可能會針對前置需求、重新安裝／遷移與啟動進行互動詢問。",
         otherBrewLabel: "其他 Homebrew 工具 (逗號分隔)",
         otherBrewHelp: "僅支援官方 Homebrew formula 與 cask 名稱；不支援含 <code>/</code> 的第三方 tap。名稱使用下方相同的 64 字元格式規則；installer 會在套用設定檔前請 Homebrew 驗證並辨識每個名稱。<a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">瀏覽套件</a>。",
-        otherBrewHelpWindows: "僅支援官方 Homebrew formula 名稱；cask 只適用於 macOS，在 WSL 會被拒絕，也不支援含 <code>/</code> 的第三方 tap。名稱使用下方相同的 64 字元格式規則；installer 會在套用設定檔前請 Homebrew 驗證每個名稱。<a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">瀏覽套件</a>。",
+        otherBrewHelpUbuntu: "僅支援官方 Homebrew formula 名稱；cask 僅適用於 macOS，在 Ubuntu 無法使用。不支援含 <code>/</code> 的第三方 tap。名稱使用下方相同的 64 字元格式規則；installer 會在套用設定檔前請 Homebrew 驗證每個名稱。<a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">瀏覽套件</a>。",
         otherToolsLabel: "其他 mise 工具 (逗號分隔)",
         otherToolsHelp: "名稱須以小寫英文字母或數字開頭，後續僅可使用小寫英數與 <code>. _ @ + -</code>，不可包含 <code>..</code>，且最多 64 字元；安裝前仍會檢查 <a href=\"https://mise.jdx.dev/registry.html\" target=\"_blank\" rel=\"noopener\">mise registry</a>。",
         invalidNames: "格式錯誤",
@@ -962,37 +993,32 @@
         invalidBrewPrompt: "請先修正無效的 Homebrew 套件名稱，再產生安裝指令。",
         invalidLangPrompt: "請先修正無效的 mise 工具名稱，再產生安裝指令。",
         homebrewDescription: "macOS 套件管理器",
-        homebrewDescriptionWindows: "套件管理器，安裝在 WSL 內",
+        homebrewDescriptionUbuntu: "Linux 套件管理器",
         gitDescription: "分散式版本控制系統",
         stowDescription: "以符號連結管理設定檔",
         miseDescription: "程式語言與工具版本管理器",
-        wslDescription: "WSL 上的 Ubuntu，缺少時安裝（需要系統管理員核准）",
-        zshDescription: "設為 WSL 的預設登入 shell",
-        windowsTerminalDescription: "缺少時安裝，否則在最後一步升級；使用所選字型",
-        skipTerminalUpgrade: "略過 Windows Terminal 升級",
-        skipTerminalUpgradeHelp: "已安裝的 Windows Terminal 會在安裝完成後升級；升級可能會關閉正在執行安裝程式的視窗。",
-        keepDefaultTerminal: "保留目前的預設終端機",
-        keepDefaultTerminalHelp: "否則會把 Windows Terminal 設為預設終端機應用程式。",
-        none: "不選擇",
+        zshDescriptionUbuntu: "在 Ubuntu 安裝並設為預設登入 shell。",
         commandTitle: "CURL",
-        commandTitleWindows: "POWERSHELL",
+        commandTitleUbuntu: "BASH",
         commandLabel: "在終端機執行這行指令：",
-        commandLabelWindows: "驗證通過後，在下載資料夾的 PowerShell 執行：",
-        notice: "執行前請先檢閱<a href=\"https://github.com/taiansu/kaisian/blob/main/setup.sh\" target=\"_blank\" rel=\"noopener\">[安裝程式]</a>。",
-        noticeWindows: "這行指令只啟動你已檢閱的本機檔案。需要 Windows 11。",
-        windowsDownloadTitle: "下載並驗證 Windows 安裝程式",
-        windowsDownloadIntro: "請先下載安裝程式檔案，再核對 SHA-256，並檢閱純文字原始碼後才執行。",
-        windowsDownloadLoading: "正在載入版本檔名與 SHA-256…",
-        windowsDownloadReady: "下載資訊已載入。執行前請先驗證檔案。",
-        windowsDownloadError: "無法載入有效的下載資訊，因此不會顯示 Windows 預覽或指令；請重新載入再試。",
-        windowsDownloadLink: "下載安裝程式",
-        windowsSourceLink: "檢閱純文字安裝程式",
-        windowsChecksumHeading: "驗證下載的檔案",
-        windowsChecksumInstruction: "在 PowerShell 中切換至下載檔案所在資料夾，執行 Get-FileHash，並將 Hash 值與下方完整的預期 SHA-256 逐字比對：",
-        windowsExpectedHash: "預期的 SHA-256",
-        windowsReviewHeading: "檢閱與安全性",
-        windowsReviewText: "此測試檔未簽章。SHA-256 相符只表示檔案與發布版本一致，不代表安全。若 Defender、SmartScreen 或執行原則封鎖檔案，請停止並回報偵測紀錄，不要還原隔離項目或變更安全設定。",
-        invalidWindowsFontFamily: "此字型名稱含有 PowerShell 引號分隔字元或控制字元，無法安全表示。請先選擇其他字型，再產生指令。",
+        commandLabelUbuntu: "下載並檢閱安裝程式後，在 Ubuntu 執行這行指令：",
+        notice: "執行前請先檢閱<a href=\"/setup.sh\" target=\"_blank\" rel=\"noopener\">setup.sh</a>。",
+        noticeUbuntu: "這行指令會使用你下載並檢閱過的本機 <code>kaisian-setup.sh</code> 檔案。",
+        ubuntuDownloadTitle: "下載並檢閱安裝程式",
+        ubuntuDownloadIntro: "在 Ubuntu shell 中下載指令碼，但不要立即執行。使用下方選取的指令前，請先檢閱下載的檔案。",
+        ubuntuReviewLink: "檢閱 setup.sh",
+        ubuntuDownloadLabel: "請在 Ubuntu shell 內輸入此下載指令：",
+        ubuntuRunInstructions: "檢閱下載的檔案後，請在同一個資料夾執行下方產生的指令。指令包含你選擇的設定選項。",
+        windowsGuideTitle: "準備 Windows Terminal 與 Ubuntu",
+        windowsGuideIntro: "已經有可用的 Ubuntu，也不需要變更 Windows 設定？<a href=\"/ubuntu\">直接前往 Ubuntu 安裝頁</a>。",
+        windowsStepOneTitle: "安裝 Windows Terminal，並設為預設終端機",
+        windowsStepOneBody: "在命令提示字元或 PowerShell 用 WinGet 安裝正式版：",
+        windowsInstallCommand: "winget install --id Microsoft.WindowsTerminal --exact --source winget",
+        windowsUpgradeCommand: "已安裝且想更新，請用 <code>winget upgrade --id Microsoft.WindowsTerminal --exact --source winget</code>。開啟 Terminal → <strong>設定 → 啟動 → 預設終端機應用程式 → Windows Terminal</strong>；不是「預設設定檔」。",
+        windowsStepTwoTitle: "用微軟 WSL Comfort 準備 WSL 與 Ubuntu",
+        windowsStepTwoBody: "依<a href=\"https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort\" target=\"_blank\" rel=\"noopener\">微軟官方指南</a>進行互動式安裝，選擇目標 Ubuntu。若首次啟用 WSL 要求重開機，先存檔，重開後登入同一個 Windows 帳號，讓 Comfort 接續。<br><br>只有在 <strong>Linux 安裝計畫</strong>詢問 <code>Proceed with setup?</code> 時，輸入 <strong>n</strong> 再按 Enter（直接按 Enter 預設是同意）。這會略過 Comfort 的 Linux 設定，Windows 端仍會安裝 Cascadia Code NF、Cascadia Mono NF 並建立 Terminal 設定檔。若防毒或安全原則封鎖安裝，請停止並交由安全管理者檢查。",
+        windowsStepThreeTitle: "開啟 Ubuntu，繼續執行 kaisian",
+        windowsStepThreeBody: "在 Windows Terminal 開啟 <strong>Comfort Shell - &lt;發行版名稱&gt;</strong> 分頁，預設字型為 Cascadia Mono NF、13 pt。如果系統要求，先建立 Linux 帳號。看到一般使用者的 Ubuntu 提示字元後，<a href=\"/ubuntu\">前往 Ubuntu 安裝頁</a>，將指令貼在 Ubuntu 裡，而不是 PowerShell。",
         selectGroupPrompt: "請至少選取一個設定檔群組以產生安裝指令。",
         copy: "[ 複製 ]",
         copied: "[ 已複製 ]",
@@ -1006,9 +1032,7 @@
       lang: "en",
       manifest: null,
       prompt: "",
-      fontByPlatform: { mac: "", windows: "" },
-      get font() { return this.fontByPlatform[this.platform]; },
-      set font(value) { this.fontByPlatform[this.platform] = value; },
+      font: "",
       multiline: false,
       showTime: true,
       brew: new Set(),
@@ -1017,11 +1041,8 @@
       customLangInput: "",
       agents: new Set(),
       features: new Set(),
-      platform: "mac",
-      skipTerminalUpgrade: false,
-      keepDefaultTerminal: false,
+      platform: "macos",
       error: false,
-      windowsDownload: { status: "idle", data: null },
     };
 
     try {
@@ -1031,36 +1052,25 @@
 
     state.platform = initialPlatform();
 
-    // ?platform=mac|windows wins, then the remembered choice, then the browser's OS.
     function initialPlatform() {
-      const override = new URLSearchParams(location.search).get("platform");
-      if (override === "mac" || override === "windows") return override;
-      try {
-        const saved = localStorage.getItem("kaisian-platform");
-        if (saved === "mac" || saved === "windows") return saved;
-      } catch { /* Storage may be unavailable in private browsing. */ }
-      const platform = navigator.userAgentData?.platform || navigator.platform || "";
-      return /^Win/.test(platform) ? "windows" : "mac";
+      const path = location.pathname.replace(/\/+$/, "") || "/";
+      if (path === "/ubuntu") return "ubuntu";
+      if (path === "/windows") return "windows";
+      return "macos";
     }
 
     const byId = id => document.getElementById(id);
     const isWindows = () => state.platform === "windows";
-    const isMac = () => state.platform === "mac";
-    // Windows-only wording lives under "<key>Windows" and falls back to "<key>".
-    const text = key => (isWindows() && messages[state.lang][`${key}Windows`]) || messages[state.lang][key];
+    const isUbuntu = () => state.platform === "ubuntu";
+    const isMacos = () => state.platform === "macos";
+    const text = key => {
+      const suffix = isUbuntu() ? "Ubuntu" : isWindows() ? "Windows" : "";
+      return messages[state.lang][`${key}${suffix}`] || messages[state.lang][key];
+    };
     const description = entry => entry.description?.[state.lang] || entry.description?.en || "";
     const notes = entry => entry.notes?.[state.lang] || entry.notes?.en || "";
-    // Windows installs fonts from Nerd Fonts releases, and WSL has no casks or macOS tweaks.
-    const platformFonts = () => (state.manifest?.fonts ?? []).filter(font => !isWindows() || font.nerd_font);
-    const platformBrew = () => (state.manifest?.brew ?? []).filter(entry => !isWindows() || !entry.cask);
-    const platformFeatures = () => (state.manifest?.features ?? []).filter(feature => !feature.macos || isMac());
-
-
-    // PowerShell argument mode treats commas, quotes, @, $, and number-like words
-    // specially; anything but a plain word is single-quoted.
-    function psArg(value) {
-      return /^[A-Za-z][A-Za-z0-9._-]*$/.test(value) ? value : `'${value.replace(/'/g, "''")}'`;
-    }
+    const platformBrew = () => (state.manifest?.brew ?? []).filter(entry => isMacos() || !entry.cask);
+    const platformFeatures = () => (state.manifest?.features ?? []).filter(feature => !feature.macos || isMacos());
 
     let cachedHasNerd = null;
     function hasAnyNerdFont() {
@@ -1172,7 +1182,6 @@
       if (data.groups.some(group => group.kind !== undefined && group.kind !== "prompt")) throw new Error("Invalid group kind");
       if ((data.fonts ?? []).some(font => typeof font.family !== "string" || !font.family)) throw new Error("Invalid font family");
       if ((data.fonts ?? []).some(font => font.preview !== undefined && (typeof font.preview !== "string" || !font.preview))) throw new Error("Invalid font preview");
-      if ((data.fonts ?? []).some(font => font.nerd_font !== undefined && (typeof font.nerd_font !== "string" || !/^[A-Za-z0-9]+$/.test(font.nerd_font)))) throw new Error("Invalid Nerd Fonts asset name");
       if ((data.brew ?? []).some(entry => entry.cask !== undefined && typeof entry.cask !== "boolean")) throw new Error("Invalid cask flag");
       if (data.features !== undefined) {
         if (!Array.isArray(data.features)) throw new Error("Invalid features");
@@ -1189,14 +1198,6 @@
       return { ...data, fonts: data.fonts ?? [], brew: (data.brew ?? []).filter(entry => !REQUIRED.has(entry.name)), features: data.features ?? [] };
     }
 
-    function validateWindowsDownload(data) {
-      if (!data || typeof data !== "object" || Array.isArray(data)
-          || typeof data.sha256 !== "string" || data.sha256.length !== 64 || !WINDOWS_DOWNLOAD_SHA256.test(data.sha256)
-          || data.filename !== `kaisian-windows-${data.sha256.slice(0, 12)}.ps1`) {
-        throw new Error("Invalid Windows download metadata");
-      }
-      return { filename: data.filename, sha256: data.sha256 };
-    }
 
     let fontsLoaded = false;
     function loadGoogleFonts(fonts) {
@@ -1294,10 +1295,12 @@
       previewResizeObserver?.disconnect();
       const container = byId("preview-content");
       container.replaceChildren();
-      const promptGroup = state.manifest?.groups?.find(g => g.name === state.prompt);
-      const font = state.manifest?.fonts?.find(f => f.cask === state.font || f.preview === state.font);
-      const fontPreviewFamily = font?.preview || font?.family || (isWindows() ? "Cascadia Mono" : "Menlo");
-      const fontStack = `"${fontPreviewFamily}", ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+      const promptGroup = state.manifest.groups.find(group => group.name === state.prompt);
+      const font = isMacos() ? state.manifest?.fonts?.find(f => f.cask === state.font || f.preview === state.font) : null;
+      const fontPreviewFamily = font?.preview || font?.family || (isMacos() ? "Menlo" : "monospace");
+      const fontStack = isUbuntu()
+        ? 'ui-monospace, "Ubuntu Mono", "DejaVu Sans Mono", monospace'
+        : `"${fontPreviewFamily}", ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
       byId("preview-panel").style.fontFamily = fontStack;
       container.style.fontFamily = fontStack;
 
@@ -1351,7 +1354,7 @@
 
       const promptName = promptGroup?.name || state.prompt || "";
       const fontName = font?.preview || font?.family || "";
-      byId("preview-caption").textContent = `PREVIEW · ${promptName} · ${fontName}`
+      byId("preview-caption").textContent = `PREVIEW · ${promptName}${fontName ? ` · ${fontName}` : ""}`
         + ` · ${state.multiline ? "2 LINES" : "1 LINE"} · TIME ${state.showTime ? "ON" : "OFF"}`;
     }
 
@@ -1406,7 +1409,7 @@
     }
 
     function renderFontSection() {
-      const fonts = platformFonts();
+      const fonts = state.manifest.fonts;
       const fieldset = section("fonts");
       const wrap = document.createElement("div");
       wrap.className = "select-wrap";
@@ -1694,59 +1697,31 @@
         ["GNU Stow", text("stowDescription")],
         ["mise", text("miseDescription")],
       ];
-      if (isWindows()) {
-        staticTools.unshift(["WSL", text("wslDescription")]);
-        staticTools.push(["zsh", text("zshDescription")], ["Windows Terminal", text("windowsTerminalDescription")]);
-      }
+      if (isUbuntu()) staticTools.push(["zsh", text("zshDescription")]);
       for (const [name, detail] of staticTools) addTool(name, detail);
 
       const forcedBrew = getForcedBrew();
       for (const brewName of forcedBrew) {
         const entry = (state.manifest.brew ?? []).find(b => b.name === brewName);
-        // setup.sh skips casks that groups pull in on WSL.
-        if (isWindows() && entry?.cask) continue;
+        if (entry?.cask && !isMacos()) continue;
         addTool(brewName, entry ? description(entry) : "");
       }
 
       fieldset.append(ul);
     }
 
-    function renderWindowsTerminalSection() {
-      const fieldset = section("windowsTerminal");
-      choice(
-        fieldset,
-        "checkbox",
-        "skip-terminal-upgrade",
-        "skip-terminal-upgrade",
-        text("skipTerminalUpgrade"),
-        text("skipTerminalUpgradeHelp"),
-        state.skipTerminalUpgrade,
-        checked => { state.skipTerminalUpgrade = checked; }
-      );
-      choice(
-        fieldset,
-        "checkbox",
-        "keep-default-terminal",
-        "keep-default-terminal",
-        text("keepDefaultTerminal"),
-        text("keepDefaultTerminalHelp"),
-        state.keepDefaultTerminal,
-        checked => { state.keepDefaultTerminal = checked; }
-      );
-    }
-
     function renderSections() {
       byId("sections").replaceChildren();
       if (!state.manifest) return;
       renderPromptSection();
-      renderFontSection();
+      if (isMacos()) renderFontSection();
       renderBrewSection();
       renderLangsSection();
       renderAgentsSection();
       renderFeaturesSection();
-      if (isWindows()) renderWindowsTerminalSection();
       renderAlwaysInstalledSection();
     }
+
 
     function resizeCommand() {
       const cmd = byId("command");
@@ -1808,7 +1783,7 @@
         .filter(feature => state.features.has(feature.name))
         .map(feature => feature.name);
 
-      // setup.sh options as [flag, value?]; the font goes to setup.ps1 on Windows.
+      // setup.sh options as [flag, value?]; fonts are macOS-only.
       const options = [["--yes"]];
       const defaults = manifest.profiles?.default ?? [];
       if (!defaults.length) {
@@ -1816,7 +1791,7 @@
       } else if (state.prompt && !defaults.includes(state.prompt)) {
         options.push(["--prompt", state.prompt]);
       }
-      if (state.font && isMac()) options.push(["--font", state.font]);
+      if (state.font && isMacos()) options.push(["--font", state.font]);
       options.push(["--multiline", String(state.multiline)]);
       options.push(["--show-time", String(state.showTime)]);
       if (brewList.length) options.push(["--brew", brewList.join(",")]);
@@ -1826,25 +1801,9 @@
       options.push(["--lang", state.lang]);
       if (DOTFILES_REF_META) options.push(["--ref", DOTFILES_REF]);
 
-      let command;
-      if (isWindows()) {
-        const font = platformFonts().find(f => f.cask === state.font);
-        if (font && UNSAFE_PS_FONT_FAMILY.test(font.family)) {
-          byId("command").value = text("invalidWindowsFontFamily");
-          byId("copy").disabled = true;
-          byId("copy-status").textContent = "";
-          resizeCommand();
-          return;
-        }
-        const parts = [`.\\${state.windowsDownload.data.filename}`];
-        if (font) parts.push("-NerdFont", psArg(font.nerd_font), "-FontFamily", psArg(font.family));
-        if (state.skipTerminalUpgrade) parts.push("-SkipTerminalUpgrade");
-        if (state.keepDefaultTerminal) parts.push("-KeepDefaultTerminal");
-        parts.push("--", ...options.map(([flag, ...value]) => [flag, ...value.map(psArg)].join(" ")));
-        command = parts.join(" ");
-      } else {
-        command = ["curl -fsSL https://kaisian.phx.tw | bash -s --", ...options.flat()].join(" ");
-      }
+      const command = isUbuntu()
+        ? ["bash ./kaisian-setup.sh", ...options.flat()].join(" ")
+        : ["curl -fsSL", SETUP_SCRIPT_URL, "| bash -s --", ...options.flat()].join(" ");
 
       byId("command").value = command;
       resizeCommand();
@@ -1857,6 +1816,8 @@
       document.title = text("pageTitle");
       byId("language").value = state.lang;
       byId("language").setAttribute("aria-label", text("language"));
+      byId("platform-group").setAttribute("aria-label", text("platform"));
+      byId("language-group").setAttribute("aria-label", text("language"));
       for (const [id, key] of [
         ["intro", "intro"],
         ["language-label", "language"],
@@ -1868,47 +1829,47 @@
         if (el) el.textContent = text(key);
       }
       byId("notice").innerHTML = text("notice");
-      if (byId("headline")) byId("headline").innerHTML = text("headline");
-      byId("command-prompt").textContent = isWindows() ? "PS>" : "$";
-      document.querySelectorAll(".lang-link[data-lang]").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.lang === state.lang);
+      byId("headline").innerHTML = text("headline");
+      byId("command-prompt").textContent = "$";
+      document.querySelectorAll(".lang-link[data-lang]").forEach(button => {
+        const active = button.dataset.lang === state.lang;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
       });
-      document.querySelectorAll(".lang-link[data-platform]").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.platform === state.platform);
-        btn.setAttribute("aria-pressed", String(btn.dataset.platform === state.platform));
+      document.querySelectorAll(".lang-link[data-page]").forEach(link => {
+        const active = link.dataset.page === state.platform;
+        link.classList.toggle("active", active);
+        if (active) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
       });
+
+      byId("windows-guide").hidden = !isWindows();
+      byId("windows-guide-title").textContent = text("windowsGuideTitle");
+      byId("windows-guide-intro").innerHTML = text("windowsGuideIntro");
+      byId("windows-step-one-title").textContent = text("windowsStepOneTitle");
+      byId("windows-step-one-body").textContent = text("windowsStepOneBody");
+      byId("windows-install-command").textContent = text("windowsInstallCommand");
+      byId("windows-upgrade-command").innerHTML = text("windowsUpgradeCommand");
+      byId("windows-step-two-title").textContent = text("windowsStepTwoTitle");
+      byId("windows-step-two-body").innerHTML = text("windowsStepTwoBody");
+      byId("windows-step-three-title").textContent = text("windowsStepThreeTitle");
+      byId("windows-step-three-body").innerHTML = text("windowsStepThreeBody");
+      byId("ubuntu-download-panel").hidden = !isUbuntu();
+      byId("ubuntu-download-title").textContent = text("ubuntuDownloadTitle");
+      byId("ubuntu-download-intro").textContent = text("ubuntuDownloadIntro");
+      byId("ubuntu-review-link").textContent = text("ubuntuReviewLink");
+      byId("ubuntu-download-label").textContent = text("ubuntuDownloadLabel");
+      byId("ubuntu-download-command").textContent = `curl -fL -o kaisian-setup.sh ${SETUP_SCRIPT_URL}`;
+      byId("ubuntu-run-instructions").textContent = text("ubuntuRunInstructions");
+
+      byId("status").hidden = isWindows();
       byId("status").textContent = state.error ? text("error") : state.manifest ? "" : text("loading");
-      byId("windows-download").hidden = !isWindows();
-      byId("windows-download-title").textContent = text("windowsDownloadTitle");
-      byId("windows-download-intro").textContent = text("windowsDownloadIntro");
-      const windowsDownload = state.windowsDownload;
-      byId("windows-download-status").textContent =
-        windowsDownload.status === "error" ? text("windowsDownloadError")
-          : windowsDownload.status === "ready" ? text("windowsDownloadReady")
-            : text("windowsDownloadLoading");
-      byId("windows-download-ready").hidden = windowsDownload.status !== "ready";
-      if (windowsDownload.status === "ready") {
-        const { filename, sha256 } = windowsDownload.data;
-        byId("windows-download-link").href = `/downloads/${filename}`;
-        byId("windows-download-link").download = filename;
-        byId("windows-download-link").textContent = `${text("windowsDownloadLink")} ${filename}`;
-        byId("windows-source-link").href = `/downloads/${filename}?view=1`;
-        byId("windows-source-link").textContent = text("windowsSourceLink");
-        byId("windows-checksum-heading").textContent = text("windowsChecksumHeading");
-        byId("windows-checksum-instruction").textContent = text("windowsChecksumInstruction");
-        byId("windows-checksum-command").textContent = `Get-FileHash -Algorithm SHA256 -LiteralPath .\\${filename}`;
-        byId("windows-expected-hash-label").textContent = text("windowsExpectedHash");
-        byId("windows-expected-hash").textContent = sha256;
-        byId("windows-review-heading").textContent = text("windowsReviewHeading");
-        byId("windows-review-text").textContent = text("windowsReviewText");
-      }
-      const setupReady = Boolean(state.manifest) && !state.error
-        && (!isWindows() || windowsDownload.status === "ready");
+      const setupReady = !isWindows() && Boolean(state.manifest) && !state.error;
       byId("preview-container").hidden = !setupReady;
       byId("choices").hidden = !setupReady;
       byId("command-section").hidden = !setupReady;
       if (setupReady) {
-        loadGoogleFonts(state.manifest.fonts);
+        if (isMacos()) loadGoogleFonts(state.manifest.fonts);
         renderPreview();
         renderSections();
         buildCommand();
@@ -1931,44 +1892,19 @@
         byId("language").dispatchEvent(new Event("change"));
       });
     });
-    document.querySelectorAll(".lang-link[data-platform]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.platform = btn.dataset.platform;
-        try { localStorage.setItem("kaisian-platform", state.platform); } catch { /* Keep in-memory */ }
-        render();
-        if (state.platform === "windows") loadWindowsDownloadMetadata();
-      });
-    });
-    async function loadWindowsDownloadMetadata() {
-      if (state.windowsDownload.status !== "idle") return;
-      state.windowsDownload.status = "loading";
-      render();
-      try {
-        const response = await fetch("/downloads/windows.json", { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        state.windowsDownload.data = validateWindowsDownload(await response.json());
-        state.windowsDownload.status = "ready";
-      } catch {
-        state.windowsDownload.data = null;
-        state.windowsDownload.status = "error";
-      }
-      render();
-    }
 
     async function loadManifest() {
       render();
-      if (isWindows()) loadWindowsDownloadMetadata();
       try {
         if (INVALID_DOTFILES_REF) throw new Error("Invalid dotfiles ref");
-        const manifestOverride = new URLSearchParams(location.search).get("manifest");
-        const url = DOTFILES_REF_META ? DEFAULT_MANIFEST_URL : (manifestOverride || DEFAULT_MANIFEST_URL);
-        const response = await fetch(url, IS_LOCAL ? { cache: "no-store" } : undefined);
+        const manifestUrl = DOTFILES_REF_META ? DEFAULT_MANIFEST_URL :
+          (new URLSearchParams(location.search).get("manifest") || DEFAULT_MANIFEST_URL);
+        const response = await fetch(manifestUrl, IS_LOCAL ? { cache: "no-store" } : undefined);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         state.manifest = validateManifest(await response.json());
         const prompts = (state.manifest.groups ?? []).filter(g => g.kind === "prompt");
         const defaultPrompt = (state.manifest.profiles?.default ?? []).find(name => prompts.some(p => p.name === name)) || prompts[0]?.name || "";
         state.prompt = defaultPrompt;
-        state.fontByPlatform.windows = state.manifest.fonts.find(font => font.nerd_font)?.cask || "";
         const forcedBrew = getForcedBrew();
         state.brew = new Set(
           (state.manifest.brew ?? [])
@@ -1997,7 +1933,8 @@
 
     window.addEventListener("resize", resizeCommand);
 
-    loadManifest();
+    if (isWindows()) render();
+    else loadManifest();
   </script>
   <!-- Cloudflare Web Analytics -->
   <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "ea01d1cf040c439da62073994c17c85f"}'></script>

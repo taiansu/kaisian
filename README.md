@@ -1,21 +1,22 @@
 # kaisian
 
-A macOS and Windows 11 + WSL installer for dotfiles, terminal fonts, Homebrew
-tools, programming languages, and optional AI CLIs.
+Choose the environment you want to configure: **macOS**, **Ubuntu** (native or
+inside WSL), or **Windows 11** preparing a host for WSL.
 
 ## Get your setup
 
-Visit [kaisian.phx.tw](https://kaisian.phx.tw) to choose what to install. On macOS,
-copy the generated shell command; on Windows, follow the file download steps below.
-macOS example:
+Open `/macos` for the Mac installer, `/ubuntu` for the Ubuntu installer, or
+`/windows` for the Windows Terminal and WSL Comfort guide. These are shareable
+URLs: visiting the Ubuntu page in a Windows browser still generates Linux
+instructions. Run them in the Ubuntu shell, not PowerShell.
 
-```sh
-curl -fsSL https://kaisian.phx.tw | bash -s -- --yes --prompt prompt-pure --font font-sauce-code-pro-nerd-font --brew ripgrep,fzf --langs python,node --lang en
-```
+On macOS the page generates a shell pipeline. On Ubuntu download and review
+`/setup.sh` as `kaisian-setup.sh`, then run the generated `bash ./kaisian-setup.sh`
+command from the directory containing it.
 
-Review [setup.sh](https://github.com/taiansu/kaisian/blob/main/setup.sh) before running it. kaisian bootstraps Homebrew, git, and stow,
+Review the site's `/setup.sh` before running it. kaisian bootstraps Homebrew, git, and stow,
 clones the dotfiles repository, backs up conflicting files, and stows the selected
-groups into your home directory. It writes a Ghostty font override, then installs
+groups into your home directory. On macOS it can write a Ghostty font override. It installs
 the selected Homebrew packages with `brew bundle` and the selected languages with
 mise. Selected AI CLIs are installed afterward using their official installers.
 Homebrew, git, stow, and mise are always included, not selectable tools.
@@ -23,76 +24,41 @@ Homebrew installation may require a sudo password.
 If Git, Stow, or mise is not on `PATH`, the installer also checks the selected
 Homebrew's formula prefix; you do not need to load `brew shellenv` first.
 
-## Windows 11 and WSL
+## Windows 11: prepare the host, then use the Ubuntu page
 
-In the Windows tab:
+1. Install stable Windows Terminal with `winget install --id Microsoft.WindowsTerminal
+   --exact --source winget`. If it is already installed, use `winget upgrade` with
+   the same ID. In Terminal **Settings → Startup → Default terminal application**,
+   select **Windows Terminal** (not “Default profile”).
+2. Follow [Microsoft's WSL Comfort guide](https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort)
+   **interactively**. Choose the intended Ubuntu distribution; first-time WSL setup
+   may need administrator approval, a restart and sign-in. When its **Linux plan**
+   asks `Proceed with setup?`, answer **`n`**. In the reviewed upstream implementation
+   that skips applying Comfort's shell/tool/dotfile choices and returns success to
+   the Windows installer, which continues with its fonts and profile. This is not
+   a promise of zero Linux writes: the bootstrap file and log may remain.
+3. Open **Comfort Shell - &lt;distro&gt;** in Windows Terminal, complete Ubuntu account
+   creation if prompted, and continue at **`/ubuntu`** as that regular user.
+   If the host and distro are already ready, go straight to `/ubuntu`.
 
-1. Download the named `kaisian-windows-….ps1` file with the browser and review it
-   as plain text. Downloading it does not run it.
-2. Open PowerShell in the download folder and run the `Get-FileHash` command shown
-   on the page. Compare the **full 64 hexadecimal digits** with the release SHA-256.
-   A match identifies the published bytes; it is not a code signature or security verdict.
-3. Only after verification and review, use the generated **local file** command.
-   It starts with `.\kaisian-windows-…ps1`, accepts your chosen Windows options,
-   then `--` and the WSL options. To preview first, change `-- --yes` to
-   `-- --dry-run --yes`; to target an existing `Ubuntu-24.04`, put
-   `-Distro Ubuntu-24.04` before the separator.
+Comfort installs Cascadia Code NF and Cascadia Mono NF for the Windows user. Its
+own profile uses **Cascadia Mono NF, 13 pt**; it does not change all profiles or
+select the system's default terminal application. Change this profile's size in
+Terminal Settings → Appearance if desired. Reboot/resume is managed by Comfort,
+not kaisian. If Defender, SmartScreen or execution policy blocks the official
+flow, stop for review rather than changing security settings.
 
-The test installer is unsigned. If Defender, SmartScreen, or your organization's
-execution policy blocks it, **stop** and retain the detection details for review.
-Do not restore a quarantined copy or relax security settings to continue.
+## Ubuntu: native or in WSL
 
-`setup.ps1` prepares Windows, then runs `setup.sh` inside WSL with every argument
-after `--`; quote comma lists, since PowerShell turns bare `a,b` into an array.
-Review both scripts before running them. In order, `setup.ps1`:
+Ubuntu uses the same shell installer and catalog in both environments:
 
-1. Requires Windows 11 (build 22000 or later).
-2. Installs WSL with the distribution if either is missing (`wsl --install`, with an
-   administrator prompt), then stops: restart if asked, open the distribution once to
-   create your Linux user, and run the same command again.
-3. Downloads `<NerdFont>.zip` from the latest Nerd Fonts release and installs its
-   `*NerdFontMono-*` files for the current user, unless `-FontFamily` is installed.
-4. Installs Windows Terminal with winget if it is missing.
-5. Writes the JSON fragment
-   `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\kaisian\kaisian.json`, which
-   sets the distribution profile's `font.face`; `settings.json` is never edited.
-6. Makes Windows Terminal the default terminal application
-   (`HKCU\Console\%%Startup`).
-7. Downloads the release-pinned `setup.sh` to disk, checks its SHA-256, and only
-   on a match runs the file in WSL. Fetch, verification, or execution failure
-   stops the setup before the Terminal upgrade.
-8. Upgrades a Windows Terminal that was already installed. This runs last because
-   the upgrade can close the window running the script.
-
-| Parameter | Purpose |
-| --- | --- |
-| `-NerdFont NAME` | Nerd Fonts release asset name (ASCII letters and digits); requires `-FontFamily`. |
-| `-FontFamily NAME` | Font family for the Windows Terminal profile; requires `-NerdFont`. |
-| `-SkipTerminalUpgrade` | Do not upgrade an already installed Windows Terminal. |
-| `-KeepDefaultTerminal` | Do not change the default terminal application. |
-| `-Distro NAME` | WSL distribution to install and use; defaults to `Ubuntu`. |
-
-`setup.ps1` reads `--lang` and `--dry-run` from the forwarded arguments; a dry run
-reports the Windows steps without performing them and still forwards `--dry-run`.
-The script sets `$LASTEXITCODE` instead of calling `exit`, so failures keep the
-window open. The Linux installer URL and expected hash are part of the release,
-not environment overrides. Network access is still needed for bootstrap and selected packages.
-PowerShell options (including the optional `-NerdFont` / `-FontFamily` pair)
-go **before** `--`; Linux installer options go **after** it. Remove `--dry-run`
-to apply the choices. If the first run installs Ubuntu, create the Linux user
-when prompted and rerun the command. Review any dotfiles backup plan before using
-`--yes`; the preview may fetch/update the dotfiles checkout.
-
-Inside WSL, `setup.sh` takes the same options with these differences:
-
-- Run it as your regular user, not root. Missing `build-essential procps curl file
-  git nodejs jq zsh` packages are installed with `sudo apt-get`, then Homebrew on Linux at
-  `/home/linuxbrew/.linuxbrew`; GNU Stow comes from Homebrew because Ubuntu's 2.3.1
-  fails the `--dotfiles` probe.
-- After installation, `chsh` makes `/usr/bin/zsh` the login shell; new WSL sessions
-  use it.
-- `--font` is rejected; the font belongs to `setup.ps1`. Casks and `macos: true`
-  features are rejected when selected and skipped when a group pulls them in.
+- Run as a regular user. Supply sudo only when the installer asks for it.
+  Missing system packages (`build-essential`, `procps`, `curl`, `file`, `git`,
+  `nodejs`, `jq`, `zsh`) come from apt. Homebrew on Linux provides the selected
+  formulae, GNU Stow links the selected dotfiles, and mise manages development runtimes.
+- After installation, new login shells use zsh. Ubuntu never installs Windows
+  fonts or terminal settings. Explicit macOS-only casks, features and `--font`
+  are rejected; cask dependencies are skipped.
 - `/usr/bin/node` runs the same manifest validation and selection rules as macOS;
   jq inspects Homebrew metadata and Git submodule prerequisites. A dry run without
   system Node or jq previews the bootstrap and stops. Choosing `--langs node`
@@ -100,6 +66,8 @@ Inside WSL, `setup.sh` takes the same options with these differences:
   is not a substitute for Pi's Node/npm requirement.
 - `--multiline`, `--show-time`, catalog taps and `--agents` work inside the chosen
   distribution. AI CLIs are opt-in, not installed on the Windows host.
+- Use `--dry-run` to preview; it may fetch/update the dotfiles checkout even
+  though it does not apply the configuration. `--yes` approves conflict backups.
 
 ## Options
 
@@ -110,7 +78,7 @@ Inside WSL, `setup.sh` takes the same options with these differences:
 | `--profile NAME` | Select a named profile. Without any selection flag the `default` profile is used (every group if the manifest has none). |
 | `--interactive` | Select groups with fzf, if installed; optional terminal-only mode. |
 | `--all` | Select every group; still subject to the one-prompt limit. |
-| `--font CASK` | Select a cask from the manifest's `fonts` array. |
+| `--font CASK` | macOS only: select a cask from the manifest's `fonts` array. |
 | `--multiline true\|false` | Put context and command input on two lines, or combine them on one line. |
 | `--show-time true\|false` | Show or hide the prompt timestamp. When enabled explicitly, it appears at the input line's right edge. |
 | `--brew NAME[,NAME...]` | Select catalog entries or add official Homebrew formula/cask names. Extra names are verified and classified by Homebrew before dotfiles are applied. |
@@ -283,8 +251,8 @@ Names must match ASCII `[A-Za-z0-9._@+-]+` (no `/`). Groups may declare an optio
 top-level `brew` array); selecting the group automatically includes those tools in
 the installation. `kind` is optional; its only valid value is `prompt`. `fonts` and
 `brew` are optional arrays. A brew entry's `cask` defaults to `false`.
-Fonts may declare `nerd_font`, the letters-and-digits release asset name used for
-the optional Windows Terminal font install (for example `IBMPlexMono`).
+An existing `nerd_font` field is accepted as asset metadata; Windows fonts are
+provided by WSL Comfort rather than by this catalog.
 
 A catalog brew entry may declare `tap: {"name": "owner/repo", "trusted": true}`.
 Tap names use two lowercase ASCII name segments separated by one `/`; URLs,
@@ -319,7 +287,7 @@ branch; editing only dotfiles `main` does not change the released manifest.
 
 Edit manifest validation in `installer/manifest.js` and group selection in
 `installer/selection.js`. The same JavaScript is embedded for both platforms:
-macOS runs it with `/usr/bin/osascript` (no Node or Bun required); WSL uses the
+macOS runs it with `/usr/bin/osascript` (no Node or Bun required); Ubuntu uses the
 distro's `/usr/bin/node`. Bash consumes the plan's `selected.txt`,
 `unselected.txt`, and package tables.
 
@@ -340,21 +308,17 @@ For prompt-option releases, publish the updated dotfiles `kaisian` branch and
 matching two-part preview metadata before deploying the new page; otherwise the
 released shell layouts will not read the generated prompt preferences.
 
-For a pinned test deployment the page can specify the dotfiles commit via
-`<meta name="kaisian-dotfiles-ref" content="…">` (full 40-digit hexadecimal Git SHA).
+Set the optional Worker variable `KAISIAN_DOTFILES_REF` to a full lowercase
+40-digit dotfiles commit for a pinned test deployment. Both the generated
+options and the remote manifest use that ref. The Worker serves the `setup.sh`
+bundled with that build, not a redirect to another branch.
 
-Local static UI preview (Python 3; macOS command generator only):
-
-```sh
-python3 -m http.server 8765 --directory web
-```
-
-Open `http://localhost:8765/`. On localhost the page loads
-`fixtures/manifest.json` without browser caching; keep that fixture identical to
-the canonical `.kaisian.json` in the dotfiles repository. `?manifest=<url>` can
-point to another manifest (cross-origin URLs need CORS). English / Traditional
-Chinese selection is remembered locally. The page defaults to the default
-profile, macOS's built-in font (a Nerd Font on Windows), every supported optional Homebrew tool, Python, and Node. Custom
+Run `bun x wrangler dev` for all three routes and `/setup.sh` locally. On
+localhost the page loads the bundled `/fixtures/manifest.json` without browser
+caching; keep it identical to the tested dotfiles manifest. English / Traditional
+Chinese selection is remembered locally. The Unix pages default to the default
+profile, supported optional Homebrew tools, Python and Node. macOS defaults
+to the system font; Ubuntu has no font selector. Custom
 Homebrew and mise names are validated against the installer's format rules;
 invalid input disables command copying. Homebrew performs authoritative
 existence and formula/cask classification during installer preflight. Empty
@@ -370,9 +334,8 @@ bun x wrangler dev
 bun x wrangler deploy
 ```
 
-`wrangler.jsonc` imports HTML and SVG as text and `setup.ps1` as **binary data**
-to preserve the exact download bytes. Use `wrangler dev` for the full Windows
-download flow. The config declares `kaisian.phx.tw` as a Workers Custom Domain;
+`wrangler.jsonc` imports HTML, SVG and the shell installer as text. The config
+declares `kaisian.phx.tw` as a Workers Custom Domain;
 `wrangler deploy` deploys the Worker and binds that domain. The
 logged-in Cloudflare account must own the `phx.tw` zone.
 The page loads the GA4 Google tag with measurement ID `G-B6SP0HZDEN` from its
@@ -385,12 +348,9 @@ keep automatic snippet injection disabled for this site to avoid duplicate page 
 `/favicon.svg` and `/favicon.ico` both return the site's SVG mark with
 `image/svg+xml`, regardless of the `Accept` header. These image routes are handled
 before content negotiation so browser icon requests never redirect to the installer.
-`/downloads/windows.json` identifies the release file and its SHA-256.
-`/downloads/<filename>` downloads the file; `?view=1` displays its source.
-The old `/win` launcher is retired (HTTP 410). For remaining paths, requests whose `Accept` header includes `text/html` receive the page;
-other requests receive a 302 redirect to
-`https://raw.githubusercontent.com/taiansu/kaisian/main/setup.sh`.
-The local fixture is for the Python preview and is not served by the Worker.
-For `wrangler dev`, override the local default with
-`?manifest=https://raw.githubusercontent.com/taiansu/dotfiles/kaisian/.kaisian.json`.
+The Windows PowerShell downloads and `/win` are retired (HTTP 410). Platform
+pages return HTML regardless of the `Accept` header. At `/`, browsers are
+redirected to a platform page, including older `?platform=mac` or
+`?platform=windows` bookmarks. Command-line requests to `/` still receive
+the shell installer; `/setup.sh` serves it explicitly. Unknown paths return 404.
 Local Wrangler build artifacts and caches under `.wrangler/` are git-ignored.

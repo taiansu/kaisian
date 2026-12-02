@@ -379,7 +379,16 @@ nearest_existing() {
   printf '%s\n' "$p"
 }
 
-# Sets PLATFORM to macos or wsl; any other system is unsupported.
+is_ubuntu_os_release() {
+  local osrelease_file=${1:-/etc/os-release} osrelease_line os_id=''
+  test -r "$osrelease_file" || return 1
+  while IFS= read -r osrelease_line || test -n "$osrelease_line"; do
+    case "$osrelease_line" in ID=*) os_id=${osrelease_line#ID=} ;; esac
+  done < "$osrelease_file"
+  case "$os_id" in ubuntu|\"ubuntu\"|\'ubuntu\') return 0 ;; *) return 1 ;; esac
+}
+
+# Sets PLATFORM to macos or ubuntu; any other system is unsupported.
 detect_platform() {
   test -z "$PLATFORM" || return 0
   os_name=$(/usr/bin/uname -s 2>/dev/null) || die unsupported_os
@@ -389,12 +398,8 @@ detect_platform() {
       TMP_ROOT='/private/tmp'
       ;;
     Linux)
-      osrelease=$(/bin/cat "${KAISIAN_OSRELEASE_FILE:-/proc/sys/kernel/osrelease}" 2>/dev/null) || die unsupported_os
-      case "$osrelease" in
-        *[Mm]icrosoft*|*WSL*) ;;
-        *) die unsupported_os ;;
-      esac
-      PLATFORM='wsl'
+      is_ubuntu_os_release /etc/os-release || die unsupported_os
+      PLATFORM='ubuntu'
       TMP_ROOT='/tmp'
       ;;
     *) die unsupported_os ;;
@@ -406,7 +411,7 @@ detect_platform() {
 stat_field() {
   sf_field=$1
   sf_path=$2
-  if test "$PLATFORM" = 'wsl'; then
+  if test "$PLATFORM" = 'ubuntu'; then
     case "$sf_field" in
       dev) sf_format='%d' ;;
       ino) sf_format='%i' ;;
@@ -1315,7 +1320,7 @@ message_en() {
   case "$key" in
     error_prefix) printf 'Error' ;;
     missing_tools) printf 'Missing required commands: %s' "${1-}" ;;
-    unsupported_os) printf 'Kaisian requires macOS or WSL on Windows 11.' ;;
+    unsupported_os) printf 'Kaisian requires macOS or Ubuntu Linux.' ;;
     planner_failed) printf 'Could not run the manifest planner.' ;;
     no_tty) printf 'A controlling terminal is required.' ;;
     selection_conflict) printf 'Selection flags (--prompt, --profile, --groups, --interactive, --all) are mutually exclusive.' ;;
@@ -1487,14 +1492,14 @@ message_en() {
     bootstrap_brew_installing) printf 'Installing Homebrew...' ;;
     bootstrap_tools_installing) printf 'Installing missing tools: %s' "${1-}" ;;
     bootstrap_dry_run) printf 'Would bootstrap: %s' "${1-}" ;;
-    wsl_root_unsupported) printf 'Run kaisian as your regular WSL user, not root.' ;;
-    wsl_font_unsupported) printf '%s' '--font is not supported in WSL; setup.ps1 installs the font on Windows.' ;;
-    wsl_cask_unsupported) printf "Homebrew cask '%s' is macOS-only and cannot be installed in WSL." "${1-}" ;;
-    wsl_cask_skipped) printf "Skipping macOS-only cask '%s' in WSL." "${1-}" ;;
-    wsl_feature_unsupported) printf "Feature '%s' is macOS-only and cannot be selected in WSL." "${1-}" ;;
+    ubuntu_root_unsupported) printf 'Run kaisian as your regular Ubuntu user, not root.' ;;
+    ubuntu_font_unsupported) printf '%s' '--font is not supported on Ubuntu.' ;;
+    ubuntu_cask_unsupported) printf "Homebrew cask '%s' is macOS-only and cannot be installed on Ubuntu." "${1-}" ;;
+    ubuntu_cask_skipped) printf "Skipping macOS-only cask '%s' on Ubuntu." "${1-}" ;;
+    ubuntu_feature_unsupported) printf "Feature '%s' is macOS-only and cannot be selected on Ubuntu." "${1-}" ;;
     default_shell_dry_run) printf 'Would set the default login shell to %s' "${1-}" ;;
-    default_shell_changed) printf 'Default login shell set to %s; it takes effect in new WSL sessions.' "${1-}" ;;
-    wsl_dry_run_needs_tools) printf 'Stopping the dry run here: previewing the dotfiles needs jq and system Node.js, installed by apt during a real run.' ;;
+    default_shell_changed) printf 'Default login shell set to %s; it takes effect in new Ubuntu sessions.' "${1-}" ;;
+    ubuntu_dry_run_needs_tools) printf 'Stopping the dry run here: previewing the dotfiles needs jq and system Node.js, installed by apt during a real run.' ;;
     *) return 64 ;;
   esac
 }
@@ -1505,7 +1510,7 @@ message_zh_tw() {
   case "$key" in
     error_prefix) printf '錯誤' ;;
     missing_tools) printf '缺少必要指令：%s' "${1-}" ;;
-    unsupported_os) printf 'Kaisian 僅支援 macOS 或 Windows 11 上的 WSL。' ;;
+    unsupported_os) printf 'Kaisian 僅支援 macOS 或 Ubuntu Linux。' ;;
     planner_failed) printf '無法執行 manifest 選取程式。' ;;
     no_tty) printf '此操作需要可控制的終端機。' ;;
     selection_conflict) printf '選取選項（--prompt, --profile, --groups, --interactive, --all）不可同時使用。' ;;
@@ -1677,14 +1682,14 @@ message_zh_tw() {
     bootstrap_brew_installing) printf '正在安裝 Homebrew...' ;;
     bootstrap_tools_installing) printf '正在安裝缺少工具：%s' "${1-}" ;;
     bootstrap_dry_run) printf '將會引導安裝：%s' "${1-}" ;;
-    wsl_root_unsupported) printf '請以一般 WSL 使用者執行 kaisian，不要使用 root。' ;;
-    wsl_font_unsupported) printf 'WSL 不支援 --font；字型由 Windows 端的 setup.ps1 安裝。' ;;
-    wsl_cask_unsupported) printf 'Homebrew cask「%s」僅適用於 macOS，無法在 WSL 安裝。' "${1-}" ;;
-    wsl_cask_skipped) printf '略過僅適用於 macOS 的 cask「%s」（WSL）。' "${1-}" ;;
-    wsl_feature_unsupported) printf '功能「%s」僅適用於 macOS，無法在 WSL 選取。' "${1-}" ;;
+    ubuntu_root_unsupported) printf '請以一般 Ubuntu 使用者執行 kaisian，不要使用 root。' ;;
+    ubuntu_font_unsupported) printf '%s' 'Ubuntu 不支援 --font。' ;;
+    ubuntu_cask_unsupported) printf 'Homebrew cask「%s」僅適用於 macOS，無法在 Ubuntu 安裝。' "${1-}" ;;
+    ubuntu_cask_skipped) printf '在 Ubuntu 略過僅適用於 macOS 的 cask「%s」。' "${1-}" ;;
+    ubuntu_feature_unsupported) printf '功能「%s」僅適用於 macOS，無法在 Ubuntu 選取。' "${1-}" ;;
     default_shell_dry_run) printf '將會把預設登入 shell 設為 %s' "${1-}" ;;
-    default_shell_changed) printf '預設登入 shell 已設為 %s，新的 WSL 工作階段才會生效。' "${1-}" ;;
-    wsl_dry_run_needs_tools) printf '預覽在此停止：預覽設定檔需要 jq 和系統的 Node.js，實際執行時會由 apt 安裝。' ;;
+    default_shell_changed) printf '預設登入 shell 已設為 %s，新的 Ubuntu 工作階段才會生效。' "${1-}" ;;
+    ubuntu_dry_run_needs_tools) printf '預覽在此停止：預覽設定檔需要 jq 和系統的 Node.js，實際執行時會由 apt 安裝。' ;;
     *) return 64 ;;
   esac
 }
@@ -2524,7 +2529,7 @@ bootstrap_prerequisites() {
 
   # Homebrew on Linux is usually off PATH until the user's shell runs
   # brew shellenv; tools it installs (stow, mise) must still be discoverable.
-  if test "$PLATFORM" = 'wsl' && test -n "$BREW_EXEC" && test -z "${KAISIAN_BREW_EXEC-}"; then
+  if test "$PLATFORM" = 'ubuntu' && test -n "$BREW_EXEC" && test -z "${KAISIAN_BREW_EXEC-}"; then
     case ":$PATH:" in
       *":${BREW_EXEC%/*}:"*) ;;
       *)
@@ -2570,12 +2575,12 @@ bootstrap_prerequisites() {
 }
 
 # Use the distro's Node for the shared planner, independently of mise selections.
-readonly WSL_APT_PACKAGES='build-essential procps curl file git nodejs jq zsh'
+readonly UBUNTU_APT_PACKAGES='build-essential procps curl file git nodejs jq zsh'
 
-bootstrap_wsl_packages() {
+bootstrap_ubuntu_packages() {
   dpkg_query_bin=${KAISIAN_DPKG_QUERY_EXEC:-/usr/bin/dpkg-query}
   missing_apt=''
-  for apt_pkg in $WSL_APT_PACKAGES; do
+  for apt_pkg in $UBUNTU_APT_PACKAGES; do
     apt_status=$("$dpkg_query_bin" -W -f='${db:Status-Status}' "$apt_pkg" 2>/dev/null || true)
     test "$apt_status" = 'installed' || missing_apt="$missing_apt $apt_pkg"
   done
@@ -2595,10 +2600,10 @@ bootstrap_wsl_packages() {
   "$sudo_bin" /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y $missing_apt || die bootstrap_failed "apt-get install $missing_apt failed"
 }
 
-# WSL only: zsh becomes the login shell so new sessions load the stowed zsh
+# Ubuntu only: zsh becomes the login shell so new sessions load the stowed zsh
 # files. macOS already defaults to zsh and is left alone.
 set_default_shell() {
-  test "$PLATFORM" = 'wsl' || return 0
+  test "$PLATFORM" = 'ubuntu' || return 0
   zsh_path='/usr/bin/zsh'
   user_name=$(/usr/bin/id -un 2>/dev/null) || die bootstrap_failed 'cannot determine the current user'
   current_shell=$(/usr/bin/getent passwd "$user_name" 2>/dev/null) || current_shell=''
@@ -2618,15 +2623,15 @@ set_default_shell() {
 
 require_prerequisites() {
   detect_platform
-  if test "$PLATFORM" = 'wsl'; then
-    curr_uid=$(/usr/bin/id -u 2>/dev/null) || die wsl_root_unsupported
-    test "$curr_uid" != '0' || die wsl_root_unsupported
-    test -z "$SELECTED_FONT" || die wsl_font_unsupported
-    bootstrap_wsl_packages
+  if test "$PLATFORM" = 'ubuntu'; then
+    curr_uid=$(/usr/bin/id -u 2>/dev/null) || die ubuntu_root_unsupported
+    test "$curr_uid" != '0' || die ubuntu_root_unsupported
+    test -z "$SELECTED_FONT" || die ubuntu_font_unsupported
+    bootstrap_ubuntu_packages
     if ! JQ_EXEC=$(get_tool_exec jq) || ! test -x /usr/bin/node; then
       test "$DRY_RUN" -eq 1 || die missing_tools 'jq /usr/bin/node'
       bootstrap_prerequisites
-      msg=$(message wsl_dry_run_needs_tools)
+      msg=$(message ubuntu_dry_run_needs_tools)
       printf '%s\n' "$msg"
       exit 0
     fi
@@ -3238,7 +3243,7 @@ EOF
   if run_git -C "$chk_dir" cat-file -e "${commit_sha}:.kaisian.json" 2>/dev/null; then
     manifest_file="$SANDBOX/manifest-spec-$$"
     run_git -C "$chk_dir" cat-file blob "${commit_sha}:.kaisian.json" > "$manifest_file" 2>/dev/null || true
-    if test "$PLATFORM" = 'wsl'; then
+    if test "$PLATFORM" = 'ubuntu'; then
       manifest_groups=$("$JQ_EXEC" -er '" " + ([.groups[].name] | join(" ")) + " "' "$manifest_file") ||
         die invalid_submodule 'cannot read manifest groups before checking submodule paths'
     elif test -f "$manifest_file"; then
@@ -3683,7 +3688,7 @@ plan_manifest() {
 
 run_manifest_planner() {
   local -a runtime=(/usr/bin/osascript -l JavaScript)
-  if test "$PLATFORM" = 'wsl'; then
+  if test "$PLATFORM" = 'ubuntu'; then
     runtime=(/usr/bin/env -u NODE_OPTIONS -u NODE_PATH /usr/bin/node --input-type=commonjs)
   fi
   "${runtime[@]}" - "$@" <<'KAISIAN_PLANNER_JS'
@@ -4138,7 +4143,7 @@ function run(argv) {
   };
   return runPlanner(argv, io, canceled);
 }
-// Linux/WSL adapter. The shared planner is embedded before this file.
+// Ubuntu adapter. The shared planner is embedded before this file.
 function runNode(argv) {
   const fs = require('fs');
   const path = require('path');
@@ -4240,14 +4245,13 @@ resolve_custom_brew() {
     /bin/rm -f "$rb_json" 2>/dev/null || true
     die brew_not_found "$rb_name"
   fi
-  if test "$PLATFORM" = 'wsl'; then
+  if test "$PLATFORM" = 'ubuntu'; then
     rb_kind=$("$JQ_EXEC" -er '
       select((.formulae | type) == "array" and (.casks | type) == "array") |
       if (.formulae | length) == 1 and (.casks | length) == 0 then "formula"
       elif (.formulae | length) == 0 and (.casks | length) == 1 then "cask" else empty end
     ' "$rb_json") || die brew_not_found "$rb_name"
-    test "$rb_kind" = formula || die wsl_cask_unsupported "$rb_name"
-    printf '%s\t0\n' "$rb_name" >> "$SANDBOX/custom_brew.tsv"
+    test "$rb_kind" = formula || die ubuntu_cask_unsupported "$rb_name"
     return
   fi
   rb_plutil="${PLUTIL_EXEC:-/usr/bin/plutil}"
@@ -4305,7 +4309,7 @@ validate_custom_selections() {
             while IFS='	' read -r bname bcask || test -n "$bname"; do
               if test "$bname" = "$trimmed"; then
                 found_brew=1
-                test "$PLATFORM" != 'wsl' || test "$bcask" != '1' || die wsl_cask_unsupported "$trimmed"
+                test "$PLATFORM" != 'ubuntu' || test "$bcask" != '1' || die ubuntu_cask_unsupported "$trimmed"
                 break
               fi
             done < "$SANDBOX/brew.tsv"
@@ -4344,7 +4348,7 @@ validate_custom_selections() {
         while IFS='	' read -r fname fmacos fden fdzh || test -n "$fname"; do
           if test "$fname" = "$trimmed"; then
             found_feature=1
-            test "$PLATFORM" != 'wsl' || test "$fmacos" != '1' || die wsl_feature_unsupported "$trimmed"
+            test "$PLATFORM" != 'ubuntu' || test "$fmacos" != '1' || die ubuntu_feature_unsupported "$trimmed"
             break
           fi
         done < "$SANDBOX/features.tsv"
@@ -4580,8 +4584,8 @@ apply_feature_copies() {
 }
 
 apply_feature_hotkeys() {
-  # Symbolic hotkeys are a macOS preference domain; WSL has nothing to apply.
-  test "$PLATFORM" != 'wsl' || return 0
+  # Symbolic hotkeys are a macOS preference domain; Ubuntu has nothing to apply.
+  test "$PLATFORM" != 'ubuntu' || return 0
   test -f "$SANDBOX/selected_features.txt" || return 0
   test -f "$SANDBOX/feature_hotkeys.tsv" || return 0
   test -s "$SANDBOX/selected_features.txt" || return 0
@@ -4743,8 +4747,8 @@ generate_install_inputs() {
       while IFS='	' read -r dep_grp dep_pkg || test -n "$dep_grp"; do
         if test "$dep_grp" = "$sel_grp" && test -n "$dep_pkg"; then
           # Filter before collecting taps: a skipped cask must not grant trust.
-          if test "$PLATFORM" = wsl && /usr/bin/grep -Fxq -e "$(printf '%s\t1' "$dep_pkg")" "$SANDBOX/brew.tsv"; then
-            printf '%s\n' "$(message wsl_cask_skipped "$dep_pkg")"
+          if test "$PLATFORM" = ubuntu && /usr/bin/grep -Fxq -e "$(printf '%s\t1' "$dep_pkg")" "$SANDBOX/brew.tsv"; then
+            printf '%s\n' "$(message ubuntu_cask_skipped "$dep_pkg")"
             continue
           fi
           case " $all_brew_items " in
@@ -4838,8 +4842,8 @@ generate_install_inputs() {
             *" $fpkg "*) ;;
             *)
               seen_emitted_brew="$seen_emitted_brew $fpkg"
-              if test "$fcask" = '1' && test "$PLATFORM" = 'wsl'; then
-                msg=$(message wsl_cask_skipped "$fpkg" 2>/dev/null) || msg="Skipping macOS-only cask '$fpkg' in WSL."
+              if test "$fcask" = '1' && test "$PLATFORM" = 'ubuntu'; then
+                msg=$(message ubuntu_cask_skipped "$fpkg" 2>/dev/null) || msg="Skipping macOS-only cask '$fpkg' on Ubuntu."
                 printf '%s\n' "$msg"
               elif test "$fcask" = '1'; then
                 printf 'cask "%s"\n' "$fpkg" >> "$brewfile_path"

@@ -1,4 +1,4 @@
-// Linux/WSL adapter. The shared planner is embedded before this file.
+// Ubuntu adapter. The shared planner is embedded before this file.
 function runNode(argv) {
   const fs = require('fs');
   const path = require('path');
