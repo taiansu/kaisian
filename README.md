@@ -30,9 +30,12 @@ Homebrew's formula prefix; you do not need to load `brew shellenv` first.
    --exact --source winget`. If it is already installed, use `winget upgrade` with
    the same ID. In Terminal **Settings → Startup → Default terminal application**,
    select **Windows Terminal** (not “Default profile”).
-2. Follow [Microsoft's WSL Comfort guide](https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort)
-   **interactively**. Choose the intended Ubuntu distribution; first-time WSL setup
-   may need administrator approval, a restart and sign-in. When its **Linux plan**
+2. Extract the Microsoft repository linked on `/windows`, open PowerShell in its
+   top-level `wsl-comfort` folder, and review the files and Microsoft signature.
+   Where policy permits, run `.\install.ps1` **interactively** as described in
+   [Microsoft's local installation guide](https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort#from-a-clone).
+   Choose the intended Ubuntu distribution; first-time WSL setup may require
+   administrator approval, a restart and sign-in. When its **Linux plan**
    asks `Proceed with setup?`, answer **`n`**. In the reviewed upstream implementation
    that skips applying Comfort's shell/tool/dotfile choices and returns success to
    the Windows installer, which continues with its fonts and profile. This is not

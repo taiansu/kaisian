@@ -779,7 +779,6 @@
 
     <section id="windows-guide" class="guide-panel" aria-labelledby="windows-guide-title" hidden>
       <h2 id="windows-guide-title"></h2>
-      <p id="windows-guide-intro"></p>
       <ol class="guide-steps">
         <li>
           <strong id="windows-step-one-title"></strong>
@@ -789,6 +788,10 @@
         </li>
         <li>
           <strong id="windows-step-two-title"></strong>
+          <p id="windows-comfort-prepare"></p>
+          <pre><code>Get-AuthenticodeSignature -LiteralPath .\install.ps1 | Format-List Status,SignerCertificate</code></pre>
+          <p id="windows-comfort-run-label"></p>
+          <pre><code id="windows-comfort-command">.\install.ps1</code></pre>
           <p id="windows-step-two-body"></p>
         </li>
         <li>
@@ -886,6 +889,7 @@
     const PUA_REGEX = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFF}]/u;
     const PUA_GLOBAL_REGEX = /([\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFF}]+)/gu;
     const SETUP_SCRIPT_URL = new URL("/setup.sh", location.origin).href;
+    const COMFORT_ZIP = "https://github.com/microsoft/WindowsDeveloperConfig/archive/e4921dde0704380e8a61eef367cf0347b192bbdb.zip";
 
     const messages = {
       en: {
@@ -894,7 +898,7 @@
         headlineWindows: "Prepare Windows for Ubuntu.",
         intro: "Curated prompts, fonts, and tools — years of tuning, one page of choices.",
         introUbuntu: "Choose your shell and development tools for native Ubuntu or Ubuntu in WSL. Run the setup inside Ubuntu as your regular Linux user.",
-        introWindows: "Three Windows Terminal and WSL steps, then finish setup inside Ubuntu.",
+        introWindows: "Already have WSL and Ubuntu installed and no Windows settings to change? <a href=\"/ubuntu\">Go straight to Ubuntu setup.</a>",
         platform: "Platform",
         language: "Language",
         pageTitle: "kaisian — Set up your Mac",
@@ -941,13 +945,14 @@
         ubuntuDownloadLabel: "Type this download command inside the Ubuntu shell:",
         ubuntuRunInstructions: "After reviewing the downloaded file, run the generated command below from the same directory. It contains your selected setup options.",
         windowsGuideTitle: "Prepare Windows Terminal and Ubuntu",
-        windowsGuideIntro: "Already have an Ubuntu shell and don't need to change Windows? <a href=\"/ubuntu\">Go straight to the Ubuntu setup.</a>",
         windowsStepOneTitle: "Install Windows Terminal and make it the default",
         windowsStepOneBody: "In Command Prompt or PowerShell, install the stable version with WinGet:",
         windowsInstallCommand: "winget install --id Microsoft.WindowsTerminal --exact --source winget",
         windowsUpgradeCommand: "Already installed? Use <code>winget upgrade --id Microsoft.WindowsTerminal --exact --source winget</code> if you want to update. In Terminal, choose <strong>Settings → Startup → Default terminal application → Windows Terminal</strong> (not “Default profile”).",
         windowsStepTwoTitle: "Prepare WSL and Ubuntu with Microsoft WSL Comfort",
-        windowsStepTwoBody: "Follow <a href=\"https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort\" target=\"_blank\" rel=\"noopener\">Microsoft’s official interactive instructions</a> and choose your Ubuntu distribution. If WSL requires a restart, save your work, restart and sign back in so Comfort can continue.<br><br>Only at the <strong>Linux installation plan</strong> prompt <code>Proceed with setup?</code>, type <strong>n</strong> and press Enter (the default is yes). This skips Comfort’s Linux configuration; its Windows steps continue with Cascadia Code NF, Cascadia Mono NF and a Terminal profile. If security software or policy blocks the installation, stop for review.",
+        windowsComfortPrepare: `Download and extract <a href="${COMFORT_ZIP}">Microsoft’s WSL Comfort repository (ZIP)</a>. Open PowerShell in the extracted <code>wsl-comfort</code> folder, not <code>src</code>. Keep the files together. Review the files and check the installer’s signature:`,
+        windowsComfortRunLabel: "If the status is Valid, the signer is Microsoft, and your security policy permits scripts, start interactive setup in that folder:",
+        windowsStepTwoBody: "Choose your Ubuntu distribution. Only at the <strong>Linux installation plan</strong> prompt <code>Proceed with setup?</code>, type <strong>n</strong> and press Enter (Enter alone means yes). Comfort then installs the Windows fonts and Terminal profile. If enabling WSL requires a restart, save your work and sign back in to continue.<br><br>If Defender or execution policy blocks the script, stop; do not change security settings. <a href=\"https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort#from-a-clone\" target=\"_blank\" rel=\"noopener\">Microsoft’s local installation guide</a>.",
         windowsStepThreeTitle: "Open Ubuntu, then continue with kaisian",
         windowsStepThreeBody: "In Windows Terminal open <strong>Comfort Shell - &lt;distro&gt;</strong>. Its font is Cascadia Mono NF at 13 pt. Create a Linux account if prompted. Once you see the Ubuntu prompt as your regular user, <a href=\"/ubuntu\">continue to the Ubuntu setup page</a>. Run its commands there, not in PowerShell.",
         selectGroupPrompt: "Select at least one dotfile group to generate an install command.",
@@ -963,7 +968,7 @@
         headlineWindows: "先為 Ubuntu 準備 Windows。",
         intro: "精選的提示字元、字型與工具——多年調校，一行安裝。",
         introUbuntu: "為原生 Ubuntu 或 WSL 中的 Ubuntu 選擇 shell 與開發工具，並以一般 Linux 使用者身分在 Ubuntu 內執行安裝程式。",
-        introWindows: "完成 Windows Terminal 與 WSL 的三個準備步驟，再進入 Ubuntu 完成設定。",
+        introWindows: "已安裝好wsl及ubuntu，也不需要變更 Windows 設定？<a href=\"/ubuntu\">直接前往 Ubuntu 安裝頁</a>。",
         platform: "平台",
         language: "語言",
         pageTitle: "kaisian — 設定你的 Mac",
@@ -1010,13 +1015,14 @@
         ubuntuDownloadLabel: "請在 Ubuntu shell 內輸入此下載指令：",
         ubuntuRunInstructions: "檢閱下載的檔案後，請在同一個資料夾執行下方產生的指令。指令包含你選擇的設定選項。",
         windowsGuideTitle: "準備 Windows Terminal 與 Ubuntu",
-        windowsGuideIntro: "已經有可用的 Ubuntu，也不需要變更 Windows 設定？<a href=\"/ubuntu\">直接前往 Ubuntu 安裝頁</a>。",
         windowsStepOneTitle: "安裝 Windows Terminal，並設為預設終端機",
         windowsStepOneBody: "在命令提示字元或 PowerShell 用 WinGet 安裝正式版：",
         windowsInstallCommand: "winget install --id Microsoft.WindowsTerminal --exact --source winget",
         windowsUpgradeCommand: "已安裝且想更新，請用 <code>winget upgrade --id Microsoft.WindowsTerminal --exact --source winget</code>。開啟 Terminal → <strong>設定 → 啟動 → 預設終端機應用程式 → Windows Terminal</strong>；不是「預設設定檔」。",
         windowsStepTwoTitle: "用微軟 WSL Comfort 準備 WSL 與 Ubuntu",
-        windowsStepTwoBody: "依<a href=\"https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort\" target=\"_blank\" rel=\"noopener\">微軟官方指南</a>進行互動式安裝，選擇目標 Ubuntu。若首次啟用 WSL 要求重開機，先存檔，重開後登入同一個 Windows 帳號，讓 Comfort 接續。<br><br>只有在 <strong>Linux 安裝計畫</strong>詢問 <code>Proceed with setup?</code> 時，輸入 <strong>n</strong> 再按 Enter（直接按 Enter 預設是同意）。這會略過 Comfort 的 Linux 設定，Windows 端仍會安裝 Cascadia Code NF、Cascadia Mono NF 並建立 Terminal 設定檔。若防毒或安全原則封鎖安裝，請停止並交由安全管理者檢查。",
+        windowsComfortPrepare: `下載並解壓縮<a href="${COMFORT_ZIP}">微軟官方專案 ZIP</a>。保留完整檔案，在解壓縮後的 <code>wsl-comfort</code> 資料夾開啟 PowerShell（不是 <code>src</code>）。先檢閱檔案，再確認安裝腳本的簽章：`,
+        windowsComfortRunLabel: "確認狀態為 Valid、簽署者是 Microsoft，且電腦允許執行腳本後，在同一個資料夾執行互動式安裝：",
+        windowsStepTwoBody: "選擇目標 Ubuntu。只有在 <strong>Linux 安裝計畫</strong>詢問 <code>Proceed with setup?</code> 時，輸入 <strong>n</strong> 再按 Enter（只按 Enter 代表同意）。Comfort 接著會安裝 Windows 字型與 Terminal 設定檔。若首次啟用 WSL 要求重開機，請先存檔，重新登入後接續。<br><br>若 Defender 或執行原則封鎖腳本，請停止，不要變更安全設定。<a href=\"https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort#from-a-clone\" target=\"_blank\" rel=\"noopener\">微軟官方本機安裝說明</a>。",
         windowsStepThreeTitle: "開啟 Ubuntu，繼續執行 kaisian",
         windowsStepThreeBody: "在 Windows Terminal 開啟 <strong>Comfort Shell - &lt;發行版名稱&gt;</strong> 分頁，預設字型為 Cascadia Mono NF、13 pt。如果系統要求，先建立 Linux 帳號。看到一般使用者的 Ubuntu 提示字元後，<a href=\"/ubuntu\">前往 Ubuntu 安裝頁</a>，將指令貼在 Ubuntu 裡，而不是 PowerShell。",
         selectGroupPrompt: "請至少選取一個設定檔群組以產生安裝指令。",
@@ -1819,7 +1825,6 @@
       byId("platform-group").setAttribute("aria-label", text("platform"));
       byId("language-group").setAttribute("aria-label", text("language"));
       for (const [id, key] of [
-        ["intro", "intro"],
         ["language-label", "language"],
         ["command-title", "commandTitle"],
         ["command-label", "commandLabel"],
@@ -1828,6 +1833,7 @@
         const el = byId(id);
         if (el) el.textContent = text(key);
       }
+      byId("intro").innerHTML = text("intro");
       byId("notice").innerHTML = text("notice");
       byId("headline").innerHTML = text("headline");
       byId("command-prompt").textContent = "$";
@@ -1845,12 +1851,13 @@
 
       byId("windows-guide").hidden = !isWindows();
       byId("windows-guide-title").textContent = text("windowsGuideTitle");
-      byId("windows-guide-intro").innerHTML = text("windowsGuideIntro");
       byId("windows-step-one-title").textContent = text("windowsStepOneTitle");
       byId("windows-step-one-body").textContent = text("windowsStepOneBody");
       byId("windows-install-command").textContent = text("windowsInstallCommand");
       byId("windows-upgrade-command").innerHTML = text("windowsUpgradeCommand");
       byId("windows-step-two-title").textContent = text("windowsStepTwoTitle");
+      byId("windows-comfort-prepare").innerHTML = text("windowsComfortPrepare");
+      byId("windows-comfort-run-label").textContent = text("windowsComfortRunLabel");
       byId("windows-step-two-body").innerHTML = text("windowsStepTwoBody");
       byId("windows-step-three-title").textContent = text("windowsStepThreeTitle");
       byId("windows-step-three-body").innerHTML = text("windowsStepThreeBody");
