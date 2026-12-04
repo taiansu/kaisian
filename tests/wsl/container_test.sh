@@ -202,6 +202,7 @@ case "$1" in
   https://claude.ai/install.sh) agent=claude ;;
   https://pi.dev/install.sh) agent=pi ;;
   https://omp.sh/install) agent=omp ;;
+  https://antigravity.google/cli/install.sh) agent=agy ;;
   *) exit 67 ;;
 esac
 printf '%s\n' "$1" >> "$KAISIAN_AGENT_URL_LOG"
@@ -288,7 +289,7 @@ run_ubuntu_setup_flow() {
     as_ubuntu_user --yes \
       --repo kaisian-tests/wsl-dotfiles --ref wsl-fixture \
       --prompt prompt-pure --brew ripgrep --langs python --features wsl-safe \
-      --agents codex,claude,pi,omp --multiline true --show-time false 2>&1) || {
+      --agents codex,claude,pi,omp,agy --multiline true --show-time false 2>&1) || {
       printf '%s\n' "$out" >&2
       return 1
     }
@@ -310,8 +311,8 @@ run_ubuntu_setup_flow() {
     "$(printf 'KAISIAN_PROMPT_MULTILINE=true\nKAISIAN_PROMPT_SHOW_TIME=false')" || return 1
 
   test "$(cat "$setup_home/.local/share/wsl-agent-fixtures/installed")" = \
-    "$(printf 'codex\nclaude\npi\nomp')" || return 1
-  test "$(wc -l < "$WORK/agent-urls" | tr -d ' ')" -eq 4 || return 1
+    "$(printf 'codex\nclaude\npi\nomp\nagy')" || return 1
+  test "$(wc -l < "$WORK/agent-urls" | tr -d ' ')" -eq 5 || return 1
   contains "$(cat /tmp/brew.log)" 'bundle --file='
 }
 

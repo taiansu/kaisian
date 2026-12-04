@@ -6,50 +6,58 @@ inside WSL), or **Windows 11** preparing a host for WSL.
 ## Get your setup
 
 Open `/macos` for the Mac installer, `/ubuntu` for the Ubuntu installer, or
-`/windows` for the Windows Terminal and WSL Comfort guide. These are shareable
+`/windows` for the Microsoft WSL Comfort guide. These are shareable
 URLs: visiting the Ubuntu page in a Windows browser still generates Linux
 instructions. Run them in the Ubuntu shell, not PowerShell.
 
-On macOS the page generates a shell pipeline. On Ubuntu download and review
-`/setup.sh` as `kaisian-setup.sh`, then run the generated `bash ./kaisian-setup.sh`
-command from the directory containing it.
+On macOS and Ubuntu, select your tools and paste the single generated command
+into the target shell. It downloads `setup.sh` to a temporary file, checks its
+SHA-256 against the version served with the page, then runs it with your selections.
+If the download or checksum check fails, the installer does not run.
 
-Review the site's `/setup.sh` before running it. kaisian bootstraps Homebrew, git, and stow,
+The note beneath the command links to `/setup.sh` for review. kaisian bootstraps Homebrew, git, and stow,
 clones the dotfiles repository, backs up conflicting files, and stows the selected
 groups into your home directory. On macOS it can write a Ghostty font override. It installs
 the selected Homebrew packages with `brew bundle` and the selected languages with
 mise. Selected AI CLIs are installed afterward using their official installers.
 Homebrew, git, stow, and mise are always included, not selectable tools.
-Homebrew installation may require a sudo password.
+With `--yes`, the initial Homebrew installation skips its confirmation prompt.
+This does not grant sudo access. If the Homebrew prefix needs administrator
+access, run `sudo -v` in the same terminal before starting kaisian.
 If Git, Stow, or mise is not on `PATH`, the installer also checks the selected
 Homebrew's formula prefix; you do not need to load `brew shellenv` first.
 
 ## Windows 11: prepare the host, then use the Ubuntu page
 
-1. Install stable Windows Terminal with `winget install --id Microsoft.WindowsTerminal
-   --exact --source winget`. If it is already installed, use `winget upgrade` with
-   the same ID. In Terminal **Settings → Startup → Default terminal application**,
-   select **Windows Terminal** (not “Default profile”).
-2. Extract the Microsoft repository linked on `/windows`, open PowerShell in its
-   top-level `wsl-comfort` folder, and review the files and Microsoft signature.
-   Where policy permits, run `.\install.ps1` **interactively** as described in
-   [Microsoft's local installation guide](https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort#from-a-clone).
-   Choose the intended Ubuntu distribution; first-time WSL setup may require
-   administrator approval, a restart and sign-in. When its **Linux plan**
-   asks `Proceed with setup?`, answer **`n`**. In the reviewed upstream implementation
-   that skips applying Comfort's shell/tool/dotfile choices and returns success to
-   the Windows installer, which continues with its fonts and profile. This is not
-   a promise of zero Linux writes: the bootstrap file and log may remain.
-3. Open **Comfort Shell - &lt;distro&gt;** in Windows Terminal, complete Ubuntu account
-   creation if prompted, and continue at **`/ubuntu`** as that regular user.
-   If the host and distro are already ready, go straight to `/ubuntu`.
+If WSL and Ubuntu already work and you do not want to change Windows, skip
+directly to `/ubuntu`. Otherwise:
 
-Comfort installs Cascadia Code NF and Cascadia Mono NF for the Windows user. Its
-own profile uses **Cascadia Mono NF, 13 pt**; it does not change all profiles or
-select the system's default terminal application. Change this profile's size in
-Terminal Settings → Appearance if desired. Reboot/resume is managed by Comfort,
-not kaisian. If Defender, SmartScreen or execution policy blocks the official
-flow, stop for review rather than changing security settings.
+1. Install the [stable Windows Terminal with WinGet](https://github.com/microsoft/terminal#via-windows-package-manager-cli-aka-winget):
+
+   ```powershell
+   winget install --id Microsoft.WindowsTerminal -e
+   ```
+
+   Open Windows Terminal → **Settings → Startup → Default terminal application**,
+   choose **Windows Terminal**, and save. This is [Microsoft's default terminal setting](https://learn.microsoft.com/en-us/windows/terminal/install#set-your-default-terminal-application),
+   not the default shell profile.
+2. In PowerShell, run [Microsoft's WSL Comfort](https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort)
+   with **both** arguments below; `-NonInteractive` alone would accept the Linux installation plan.
+
+   ```powershell
+   & ([scriptblock]::Create((irm https://aka.ms/devconfig/wsl-comfort/setup.ps1))) -NonInteractive -BootstrapArgs '--help'
+   ```
+
+   Comfort prepares WSL and Ubuntu and can resume after a reboot and sign-in.
+   In the [reviewed Linux bootstrap](https://github.com/microsoft/WindowsDeveloperConfig/blob/6b1c5a1dadd429570dd50ff44b15c0b5b86bc414/wsl-comfort/comfort-shell-bootstrap.sh#L796-L808),
+   `--help` exits successfully before applying the Linux plan. It is not a dedicated
+   skip option or a guarantee of zero writes: the launcher still copies the bootstrap
+   into Ubuntu. Windows then installs the Nerd Fonts and adds `Comfort Shell - <distro>`
+   (Cascadia Mono NF, 13 pt) without changing other profiles, the Windows theme or File Explorer.
+   If Defender or policy blocks the script, stop; do not weaken protections.
+3. Run `wsl -d Ubuntu` in PowerShell, or open the new Comfort Shell profile for
+   the distro Comfort selected. Create a Linux account if prompted, then run the
+   command generated on `/ubuntu` inside Ubuntu as that user.
 
 ## Ubuntu: native or in WSL
 
@@ -86,7 +94,7 @@ Ubuntu uses the same shell installer and catalog in both environments:
 | `--show-time true\|false` | Show or hide the prompt timestamp. When enabled explicitly, it appears at the input line's right edge. |
 | `--brew NAME[,NAME...]` | Select catalog entries or add official Homebrew formula/cask names. Extra names are verified and classified by Homebrew before dotfiles are applied. |
 | `--langs LANG[,LANG...]` | Select tools to install via mise (e.g. `python,node,go` or any tool in the mise registry); Elixir also installs Erlang. |
-| `--agents ID[,ID...]` | Run selected official AI CLI installers: `codex`, `claude`, `pi`, `omp`. |
+| `--agents ID[,ID...]` | Run selected official AI CLI installers: `codex`, `claude`, `pi`, `omp`, `agy`. |
 | `--features NAME[,NAME...]` | Select features from the manifest's `features` array. |
 | `--stow-only` | Bootstrap and stow, and write selected font/prompt preferences, but do not install packages, languages, or AI CLIs. |
 | `--dry-run` | Preview changes, bootstrap requirements, and generated inputs without installing anything. |
@@ -94,7 +102,7 @@ Ubuntu uses the same shell installer and catalog in both environments:
 | `--repo URL\|OWNER/REPO[/tree/REF]` | Use another dotfiles source; requires a ref via `/tree/REF` or `--ref`. |
 | `--ref REF` | Choose a repository reference; defaults to the `kaisian` branch of `taiansu/dotfiles`. |
 | `--dir PATH` | Set the local checkout directory. |
-| `--yes` | Auto-confirm conflict backups; required for `curl \| bash` since stdin is the script. |
+| `--yes` | Auto-confirm conflict backups and run the initial Homebrew installer non-interactively; required for `curl \| bash` since stdin is the script. |
 | `-h`, `--help` | Show usage. |
 
 Selection flags (`--prompt`, `--groups`, `--profile`, `--interactive`, `--all`) are
@@ -119,8 +127,10 @@ Homebrew package syntax without third-party tap paths (`/`). Before moving
 conflicts or applying dotfiles, the installer asks Homebrew to verify each
 additional name and classify it as a formula or cask, then writes the complete
 Brewfile and installs it with `brew bundle`. The mise configuration is copied
-to `~/.config/mise/conf.d/kaisian.toml` and applied with `mise install` after
-each tool name is checked against the mise registry. Kaisian itself does not
+to `~/.config/mise/conf.d/kaisian.toml`. After checking each name against the
+mise registry, kaisian passes only the selected tools (including Erlang when
+Elixir is selected) to `mise install`. Unrelated tools in other mise configs
+are not requested. Kaisian itself does not
 rewrite shell rc files; selected upstream AI installers may adjust shell profiles
 as part of their own PATH handling.
 
@@ -163,7 +173,7 @@ configuration; `--stow-only` applies selected preferences without installing too
 
 ## AI CLI installers
 
-All four AI CLI checkboxes are unchecked by default. The browser emits only
+All AI CLI checkboxes are unchecked by default. The browser emits only
 selected IDs in `--agents`; unknown IDs and empty list entries are rejected.
 These installers are independent of the dotfiles manifest and use a fixed
 official-source allowlist in `setup.sh`, not arbitrary script URLs.
@@ -174,6 +184,7 @@ official-source allowlist in `setup.sh`, not arbitrary script URLs.
 | `claude` | [Claude Code](https://code.claude.com/docs/en/setup) | `curl -fsSL https://claude.ai/install.sh \| bash` |
 | `pi` | [Pi](https://pi.dev/docs/latest/quickstart) | `curl -fsSL https://pi.dev/install.sh \| sh` |
 | `omp` | [omp](https://omp.sh/) | `curl -fsSL https://omp.sh/install \| sh` |
+| `agy` | [Google Antigravity CLI](https://antigravity.google/docs/getting-started) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
 
 Kaisian downloads each selected script completely into its private sandbox
 before executing it with the official shell. Download or execution errors stop
@@ -188,8 +199,10 @@ The AI CLI section marks Codex CLI and Pi with matching footnotes:
 - **Pi:** requires Node.js 22.19+ and npm. Its installer can prompt about missing
   dependencies, reinstalling or migrating an existing installation, and starting Pi.
 
-Upstream prompts remain interactive; Kaisian does not automatically choose
-uninstallation or launch the installed agents.
+With `--yes`, kaisian sets `CODEX_NON_INTERACTIVE=1` only for the Codex
+installer: it neither launches Codex nor removes an existing installation.
+Without `--yes`, Codex keeps its upstream prompt behavior. Other agents are
+unaffected; `--yes` does not answer their prompts or supply a sudo password.
 
 Agent subprocesses receive `~/.local/bin` and the installed Node/Bun runtimes
 selected by this run's mise configuration on PATH. Runtime paths come from
@@ -321,7 +334,7 @@ localhost the page loads the bundled `/fixtures/manifest.json` without browser
 caching; keep it identical to the tested dotfiles manifest. English / Traditional
 Chinese selection is remembered locally. The Unix pages default to the default
 profile, supported optional Homebrew tools, Python and Node. macOS defaults
-to the system font; Ubuntu has no font selector. Custom
+to Source Code Pro when the catalog includes it, otherwise to the system font; Ubuntu has no font selector. Custom
 Homebrew and mise names are validated against the installer's format rules;
 invalid input disables command copying. Homebrew performs authoritative
 existence and formula/cask classification during installer preflight. Empty

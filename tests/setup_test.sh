@@ -6205,11 +6205,22 @@ install_execution_and_flags_case() {
     install_packages || exit 1
     install_languages || exit 1
     test "$(cat "$brew_log")" = "bundle --file=$STATE_ROOT/$KAISIAN_TEST_TIME/Brewfile" || exit 1
-    test "$(cat "$mise_log")" = "$(printf 'registry\ninstall\n')" || exit 1
+    test "$(cat "$mise_log")" = "$(printf 'registry\ninstall python erlang elixir')" || exit 1
     conf="$test_home/.config/mise/conf.d/kaisian.toml"
     test -f "$conf" || exit 1
     test "$(cat "$conf")" = "$(cat "$STATE_ROOT/$KAISIAN_TEST_TIME/mise.toml")" || exit 1
     assert_contains "$(cat "$conf")" 'erlang = "latest"' || exit 1
+
+    # An unrelated global config must neither expand the install list nor be rewritten.
+    global_conf="$test_home/.config/mise/config.toml"
+    printf '[tools]\nerlang = "29.0.3"\nelixir = "1.20.2-otp-29"\n' > "$global_conf"
+    cp "$global_conf" "$ROOT/mise-before.toml"
+    : > "$mise_log"
+    SELECTED_LANGS='python,node,rust,bun,go'
+    generate_install_inputs || exit 1
+    KAISIAN_MISE_REGISTRY="$(printf '%s\n' python node rust bun go erlang elixir)" install_languages || exit 1
+    test "$(cat "$mise_log")" = "$(printf 'registry\ninstall python node rust bun go')" || exit 1
+    cmp "$global_conf" "$ROOT/mise-before.toml" || exit 1
 
     # 2. Unknown registry tool aborts before mise install and before writing conf.d
     rm -f "$conf"
@@ -6272,6 +6283,18 @@ install_execution_and_flags_case() {
   ) || return 1
   return 0
 }
+
+homebrew_installer_confirmation_case() (
+  export KAISIAN_TESTING=1
+  . "$SCRIPT"
+  unset NONINTERACTIVE
+  KAISIAN_BREW_INSTALLER='child_mode=$(/usr/bin/printenv NONINTERACTIVE || printf unset)'
+  install_homebrew || exit 1
+  test "$child_mode" = unset || exit 1
+  parse_args --yes
+  install_homebrew || exit 1
+  test "$child_mode" = 1 && test "${NONINTERACTIVE+x}" != x
+)
 
 # Bootstrap with fake brew records `install git stow` only for missing ones
 bootstrap_fake_brew_records_missing_case() {
@@ -6935,6 +6958,7 @@ agents_selection_and_validation_case() {
 case "$1" in
   https://chatgpt.com/codex/install.sh) selected=codex ;;
   https://pi.dev/install.sh) selected=pi ;;
+  https://antigravity.google/cli/install.sh) selected=agy ;;
   *) exit 67 ;;
 esac
 printf 'mkdir "$HOME/selected-%s"\n' "$selected" > "$2"
@@ -6943,14 +6967,14 @@ EOF
     export KAISIAN_AGENT_DOWNLOADER="$downloader"
     for args_form in spaced equals; do
       if test "$args_form" = spaced; then
-        parse_args --agents ' pi , codex , pi , codex '
+        parse_args --agents ' pi , agy , codex , agy '
       else
-        parse_args --agents=codex,pi,codex
+        parse_args --agents=agy,codex,pi,codex
       fi
       install_agents || exit 1
-      test -d "$HOME/selected-codex" && test -d "$HOME/selected-pi" || exit 1
+      test -d "$HOME/selected-codex" && test -d "$HOME/selected-pi" && test -d "$HOME/selected-agy" || exit 1
       test ! -e "$HOME/selected-claude" && test ! -e "$HOME/selected-omp" || exit 1
-      rmdir "$HOME/selected-codex" "$HOME/selected-pi" || exit 1
+      rmdir "$HOME/selected-codex" "$HOME/selected-pi" "$HOME/selected-agy" || exit 1
     done
     cleanup
     trap - EXIT
@@ -6982,16 +7006,17 @@ EOF
     chmod +x "$downloader"
     export KAISIAN_AGENT_DOWNLOADER="$downloader"
 
-    # 1. --dry-run with all four agents prints official commands in order without downloading/executing
+    # 1. --dry-run lists selected official commands without downloading/executing
     DRY_RUN=1
     STOW_ONLY=0
-    SELECTED_AGENTS='codex, claude, pi, omp, codex'
+    SELECTED_AGENTS='codex, claude, pi, omp, agy, codex'
     out_dry=$(install_agents 2>&1) || exit 1
     for official_source in \
       https://chatgpt.com/codex/install.sh \
       https://claude.ai/install.sh \
       https://pi.dev/install.sh \
-      https://omp.sh/install; do
+      https://omp.sh/install \
+      'https://antigravity.google/cli/install.sh | bash'; do
       assert_contains "$out_dry" "$official_source" || exit 1
     done
     test ! -s "$dl_log" || exit 1
@@ -7006,7 +7031,7 @@ EOF
     # 3. --stow-only skips agent installation even when agents are selected
     DRY_RUN=0
     STOW_ONLY=1
-    SELECTED_AGENTS='codex,claude,pi,omp'
+    SELECTED_AGENTS='codex,claude,pi,omp,agy'
     out_stow_only=$(install_agents 2>&1) || exit 1
     test -z "$out_stow_only" || exit 1
     test ! -s "$dl_log" || exit 1
@@ -7019,6 +7044,26 @@ EOF
   return 0
 }
 
+
+agents_codex_noninteractive_case() (
+  export KAISIAN_TESTING=1
+  unset CODEX_NON_INTERACTIVE
+  . "$SCRIPT"
+  target_home=$(make_home)
+  probe="$target_home/agent.sh"
+  printf '%s\n' 'printf "%s\n" "${CODEX_NON_INTERACTIVE-unset}"' > "$probe"
+  ASSUME_YES=0
+  test "$(run_agent_child codex "$target_home" "$PATH" /bin/sh "$probe")" = unset || exit 1
+  ASSUME_YES=1
+  for id in codex claude pi omp agy; do
+    expected=unset
+    if test "$id" = codex; then expected=1; fi
+    test "$(run_agent_child "$id" "$target_home" "$PATH" /bin/sh "$probe")" = "$expected" || exit 1
+  done
+  DRY_RUN=1
+  SELECTED_AGENTS=codex
+  assert_contains "$(install_agents)" 'CODEX_NON_INTERACTIVE=1 sh'
+)
 
 agents_failure_handling_and_partial_download_case() {
   (
@@ -7472,6 +7517,7 @@ run_case 'custom Homebrew formulae and casks resolve before Brewfile generation'
 run_case 'generated Brewfile, mise.toml, and font file content' generated_install_inputs_and_font_content_case
 run_case 'selected Homebrew taps, scoped trust, deduplication, and invalid declarations' brew_tap_selection_and_validation_case
 run_case 'brew bundle and mise install execution, --stow-only, and --dry-run' install_execution_and_flags_case
+run_case 'initial Homebrew confirmation is skipped only with --yes' homebrew_installer_confirmation_case
 run_case 'bootstrap fake brew records install git stow only for missing ones' bootstrap_fake_brew_records_missing_case
 run_case 'schema 2 features manifest parsing and validation failures' features_manifest_parsing_and_validation_failures_case
 run_case 'cli unknown features fail' cli_unknown_features_case
@@ -7529,6 +7575,7 @@ font_nerd_font_manifest_case() {
 
 run_case 'cli --agents selection, trimming, deduplication, and validation' agents_selection_and_validation_case
 run_case '--agents --dry-run and --stow-only behavior' agents_dry_run_and_stow_only_case
+run_case 'only Codex gets non-interactive installation with --yes' agents_codex_noninteractive_case
 run_case '--agents downloader failure, partial download non-execution, and step abort' agents_failure_handling_and_partial_download_case
 run_case 'prompt preferences CLI flags, no-flag preservation, partial updates, --stow-only, --dry-run, and XDG_CONFIG_HOME' prompt_preferences_cli_and_partial_update_case
 run_case 'prompt preferences output path hazards and selected stow target collisions' prompt_preferences_output_path_hazards_case

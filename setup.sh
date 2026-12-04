@@ -1477,7 +1477,7 @@ message_en() {
     brew_not_found) printf "Homebrew package '%s' was not found as a formula or cask." "${1-}" ;;
     brew_resolve_dry_run) printf "Would resolve Homebrew package type: %s" "${1-}" ;;
     invalid_lang) printf "Invalid language '%s'." "${1-}" ;;
-    invalid_agent) printf "Invalid agent '%s'. Supported: codex, claude, pi, omp." "${1-}" ;;
+    invalid_agent) printf "Invalid agent '%s'. Supported: codex, claude, pi, omp, agy." "${1-}" ;;
     invalid_feature) printf "Invalid feature '%s'. It is not declared in the manifest." "${1-}" ;;
     copy_failed) printf "Failed to copy feature file '%s' (%s)." "${1-}" "${2-}" ;;
     hotkey_failed) printf "Failed to configure symbolic hotkey '%s' (%s)." "${1-}" "${2-}" ;;
@@ -1667,7 +1667,7 @@ message_zh_tw() {
     brew_not_found) printf '找不到 Homebrew formula 或 cask「%s」。' "${1-}" ;;
     brew_resolve_dry_run) printf '將會辨識 Homebrew 套件類型：%s' "${1-}" ;;
     invalid_lang) printf '無效的語言「%s」。' "${1-}" ;;
-    invalid_agent) printf '無效的 agent「%s」。僅支援：codex, claude, pi, omp。' "${1-}" ;;
+    invalid_agent) printf '無效的 agent「%s」。僅支援：codex, claude, pi, omp, agy。' "${1-}" ;;
     invalid_feature) printf '無效的 feature「%s」。未在 manifest 中宣告。' "${1-}" ;;
     copy_failed) printf '複製 feature 檔案失敗「%s」（%s）。' "${1-}" "${2-}" ;;
     hotkey_failed) printf '設定快捷鍵失敗「%s」（%s）。' "${1-}" "${2-}" ;;
@@ -2504,6 +2504,19 @@ get_tool_exec() {
   return 1
 }
 
+install_homebrew() {
+  if test "$ASSUME_YES" -eq 1; then
+    local -x NONINTERACTIVE=1
+  fi
+  if test -n "${KAISIAN_BREW_INSTALLER-}"; then
+    eval "$KAISIAN_BREW_INSTALLER"
+  else
+    local installer
+    installer=$(/usr/bin/curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh) || return 1
+    /bin/bash -c "$installer"
+  fi
+}
+
 bootstrap_prerequisites() {
   # 1. Discover or bootstrap Homebrew
   BREW_EXEC=$(get_tool_exec brew) || true
@@ -2512,11 +2525,7 @@ bootstrap_prerequisites() {
       msg=$(message bootstrap_dry_run "Homebrew" 2>/dev/null) || msg="Would bootstrap: Homebrew"
       printf '%s\n' "$msg"
     else
-      if test -n "${KAISIAN_BREW_INSTALLER-}"; then
-        eval "$KAISIAN_BREW_INSTALLER" || die bootstrap_failed 'Homebrew installation failed'
-      else
-        /bin/bash -c "$(/usr/bin/curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || die bootstrap_failed 'Homebrew installation failed'
-      fi
+      install_homebrew || die bootstrap_failed 'Homebrew installation failed'
       for brew_prefix_bin in '/opt/homebrew/bin' '/usr/local/bin' '/home/linuxbrew/.linuxbrew/bin'; do
         if test -d "$brew_prefix_bin"; then
           PATH="$brew_prefix_bin:$PATH"
@@ -3608,7 +3617,7 @@ is_valid_lang() {
 
 is_valid_agent() {
   case "${1-}" in
-    codex|claude|pi|omp) return 0 ;;
+    codex|claude|pi|omp|agy) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -3619,6 +3628,9 @@ agent_install_spec() {
       AGENT_URL='https://chatgpt.com/codex/install.sh'
       AGENT_SHELL='/bin/sh'
       AGENT_CMD='curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+      if test "$ASSUME_YES" -eq 1; then
+        AGENT_CMD='curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh'
+      fi
       ;;
     claude)
       AGENT_URL='https://claude.ai/install.sh'
@@ -3634,6 +3646,11 @@ agent_install_spec() {
       AGENT_URL='https://omp.sh/install'
       AGENT_SHELL='/bin/sh'
       AGENT_CMD='curl -fsSL https://omp.sh/install | sh'
+      ;;
+    agy)
+      AGENT_URL='https://antigravity.google/cli/install.sh'
+      AGENT_SHELL='/bin/bash'
+      AGENT_CMD='curl -fsSL https://antigravity.google/cli/install.sh | bash'
       ;;
     *)
       return 1
@@ -4933,7 +4950,10 @@ install_languages() {
   mise_conf="$mise_conf_dir/kaisian.toml"
 
   if test "$DRY_RUN" -eq 1; then
-    printf 'Would install %s and run mise install\n' "$mise_conf"
+    printf 'Would install %s\n' "$mise_conf"
+    if test -n "$SELECTED_LANGS"; then
+      printf 'Would run mise install for selected languages: %s\n' "$SELECTED_LANGS"
+    fi
     return 0
   fi
 
@@ -4948,12 +4968,15 @@ install_languages() {
     MISE_EXEC=$(get_tool_exec mise) || die bootstrap_failed 'mise executable not found after installation'
   fi
 
-  if test -n "$MISE_TOOLS"; then
+  # MISE_TOOLS is a space-separated list of validated, deduplicated tool names.
+  # shellcheck disable=SC2086
+  set -- $MISE_TOOLS
+  if test "$#" -gt 0; then
     nl=$(printf '\n.')
     nl=${nl%.}
     registry="$nl$("$MISE_EXEC" registry 2>/dev/null | /usr/bin/awk 'NF {print $1}')$nl"
     unknown_tools=''
-    for tool in $MISE_TOOLS; do
+    for tool in "$@"; do
       case "$registry" in
         *"$nl$tool$nl"*) ;;
         *) unknown_tools="$unknown_tools $tool" ;;
@@ -4966,8 +4989,8 @@ install_languages() {
   /bin/cp "$mise_config_path" "$mise_conf" || die invalid_targets "failed to write $mise_conf"
   /bin/chmod 644 "$mise_conf" 2>/dev/null || true
 
-  test -n "$MISE_TOOLS" || return 0
-  "$MISE_EXEC" install || die mise_install_failed "$?"
+  test "$#" -gt 0 || return 0
+  "$MISE_EXEC" install "$@" || die mise_install_failed "$?"
 }
 
 prepend_path_dir() {
@@ -5036,6 +5059,8 @@ run_agent_child() {
   if test "$agent_id" = 'omp'; then
     local omp_bun_bin="${BUN_INSTALL_BIN:-$target_home/.local/bin}"
     BUN_INSTALL_BIN="$omp_bun_bin" HOME="$target_home" PATH="$child_path" "$agent_shell" "$script_path"
+  elif test "$agent_id" = 'codex' && test "$ASSUME_YES" -eq 1; then
+    CODEX_NON_INTERACTIVE=1 HOME="$target_home" PATH="$child_path" "$agent_shell" "$script_path"
   else
     HOME="$target_home" PATH="$child_path" "$agent_shell" "$script_path"
   fi

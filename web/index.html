@@ -114,48 +114,33 @@
       background: var(--panel);
       border: 1px solid var(--line);
     }
-    .guide-panel h2,
-    .guide-panel h3 {
-      margin: 0 0 8px;
-      font-weight: 500;
-    }
-    .guide-panel h2 { font-size: 22px; }
-    .guide-panel h3 { margin-top: 18px; font-size: 17px; }
     .guide-panel p { margin: 8px 0; }
     .guide-panel a {
       color: var(--accent);
       text-decoration: underline;
     }
     .guide-steps {
-      margin: 16px 0 0;
+      margin: 0;
       padding-left: 24px;
     }
     .guide-steps > li { padding-left: 4px; }
     .guide-steps > li + li { margin-top: 18px; }
-    .guide-panel code,
-    .guide-panel pre {
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 13px;
-      overflow-wrap: anywhere;
-    }
-    .guide-panel pre {
+    .guide-command {
+      display: flex;
+      align-items: center;
+      gap: 12px;
       margin: 8px 0;
-      padding: 12px;
+      padding: 10px 12px;
       border: 1px solid var(--line);
       background: var(--bg);
-      white-space: pre-wrap;
-      word-break: break-word;
     }
-    .ubuntu-download-command {
-      margin: 8px 0;
-      padding: 12px;
-      border: 1px solid var(--line);
-      background: var(--bg);
+    .guide-command code {
+      flex: 1;
+      min-width: 0;
       font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
       font-size: 13px;
-      overflow-wrap: anywhere;
       white-space: pre-wrap;
-      word-break: break-word;
+      overflow-wrap: anywhere;
     }
     @media (max-width: 768px) {
       .guide-panel { padding: 16px; }
@@ -640,7 +625,7 @@
       gap: 12px;
       flex-shrink: 0;
     }
-    #copy {
+    [data-copy-target] {
       font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
       font-size: 13px;
       font-weight: 500;
@@ -655,11 +640,11 @@
       white-space: nowrap;
       transition: background 0.15s, border-color 0.15s;
     }
-    #copy:hover:not(:disabled) {
+    [data-copy-target]:hover:not(:disabled) {
       background: var(--bar);
       border-color: var(--text);
     }
-    #copy:disabled {
+    [data-copy-target]:disabled {
       opacity: 0.4;
       cursor: not-allowed;
     }
@@ -777,36 +762,38 @@
       <p id="intro"></p>
     </div>
 
-    <section id="windows-guide" class="guide-panel" aria-labelledby="windows-guide-title" hidden>
-      <h2 id="windows-guide-title"></h2>
+    <section id="windows-guide" class="guide-panel" aria-labelledby="headline" hidden>
       <ol class="guide-steps">
         <li>
-          <strong id="windows-step-one-title"></strong>
-          <p id="windows-step-one-body"></p>
-          <pre><code id="windows-install-command"></code></pre>
-          <p id="windows-upgrade-command"></p>
+          <strong id="windows-terminal-title"></strong>
+          <p id="windows-terminal-default"></p>
+          <div class="guide-command">
+            <code id="windows-terminal-command">winget install --id Microsoft.WindowsTerminal -e
+reg.exe add 'HKCU\Console\%%Startup' /v DelegationConsole /t REG_SZ /d '{2EACA947-7F5F-4CFA-BA87-8F7FBEEFBE69}' /f
+reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF52-A866-4C77-9A90-F570A7AA2C6B}' /f</code>
+            <button type="button" data-copy-target="windows-terminal-command" aria-live="polite"></button>
+          </div>
+          <p role="note"><em>* <span id="windows-terminal-version"></span></em></p>
         </li>
         <li>
-          <strong id="windows-step-two-title"></strong>
-          <p id="windows-comfort-prepare"></p>
-          <pre><code>Get-AuthenticodeSignature -LiteralPath .\install.ps1 | Format-List Status,SignerCertificate</code></pre>
-          <p id="windows-comfort-run-label"></p>
-          <pre><code id="windows-comfort-command">.\install.ps1</code></pre>
-          <p id="windows-step-two-body"></p>
+          <strong id="windows-comfort-title"></strong>
+          <p id="windows-comfort-instructions"></p>
+          <div class="guide-command">
+            <code id="windows-comfort-command">&amp; ([scriptblock]::Create((irm https://aka.ms/devconfig/wsl-comfort/setup.ps1))) -NonInteractive -BootstrapArgs '--help'</code>
+            <button type="button" data-copy-target="windows-comfort-command" aria-live="polite"></button>
+          </div>
+          <p role="note"><em>* <span id="windows-comfort-installs"></span><br>* <span id="windows-comfort-settings"></span></em></p>
         </li>
         <li>
-          <strong id="windows-step-three-title"></strong>
-          <p id="windows-step-three-body"></p>
+          <strong id="windows-ubuntu-title"></strong>
+          <div class="guide-command">
+            <code id="windows-ubuntu-command">wsl -d Ubuntu</code>
+            <button type="button" data-copy-target="windows-ubuntu-command" aria-live="polite"></button>
+          </div>
+          <p><a id="windows-ubuntu-link" href="/ubuntu"></a></p>
+          <p role="note"><em>* <span id="windows-ubuntu-account"></span></em></p>
         </li>
       </ol>
-    </section>
-    <section id="ubuntu-download-panel" class="guide-panel" aria-labelledby="ubuntu-download-title" hidden>
-      <h2 id="ubuntu-download-title"></h2>
-      <p id="ubuntu-download-intro"></p>
-      <p><a id="ubuntu-review-link" href="/setup.sh" target="_blank" rel="noopener"></a></p>
-      <p id="ubuntu-download-label"></p>
-      <pre class="ubuntu-download-command"><code id="ubuntu-download-command"></code></pre>
-      <p id="ubuntu-run-instructions"></p>
     </section>
     <p id="status" role="status"></p>
 
@@ -835,11 +822,11 @@
           <span class="command-prompt" id="command-prompt" aria-hidden="true">$</span>
           <textarea id="command" readonly spellcheck="false"></textarea>
           <div class="command-actions">
-            <button id="copy" type="button" disabled></button>
+            <button id="copy" type="button" data-copy-target="command" disabled></button>
           </div>
         </div>
         <div class="command-footer">
-          <p id="notice"></p>
+          <p id="notice" role="note"><em>* <a id="review-script" href="/setup.sh" target="_blank" rel="noopener"></a></em></p>
           <span id="copy-status" role="status"></span>
         </div>
       </div>
@@ -872,6 +859,7 @@
       { value: "claude", label: "Claude Code" },
       { value: "pi", label: "Pi", marker: "**" },
       { value: "omp", label: "omp" },
+      { value: "agy", label: "Antigravity CLI" },
     ];
     const AGENT_ICONS = {
       // OpenAI Blossom path from https://openai.com/brand/; construction guides omitted.
@@ -882,6 +870,8 @@
       pi: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 560" fill="#111111" aria-hidden="true" focusable="false"><path d="M420 280H280V140H0V0H420V280Z"/><path d="M560 560H420V280H560V560Z"/><path d="M140 560H0V140H140V280H280V420H140V560Z"/></svg>`,
       // https://omp.sh/favicon.svg — gradient ID namespaced for inline use.
       omp: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="agent-omp-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ed4abf"/><stop offset=".5" stop-color="#9b4dff"/><stop offset="1" stop-color="#5ad8e6"/></linearGradient></defs><rect width="64" height="64" rx="12" fill="#0f0a14"/><path fill="url(#agent-omp-gradient)" d="M14 16h36v8H40v32h-8V24h-6v22h-8V24h-4z"/></svg>`,
+      // Mark from https://antigravity.google/favicon.svg, simplified for the small icon.
+      agy: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 12 91 90" aria-hidden="true" focusable="false"><defs><linearGradient id="agent-agy-gradient" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#00B95C"/><stop offset=".30" stop-color="#FBBC04"/><stop offset=".48" stop-color="#FC413D"/><stop offset=".7" stop-color="#3186FF"/></linearGradient></defs><path fill="url(#agent-agy-gradient)" d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z"/></svg>`,
     };
     const REQUIRED = new Set(["homebrew", "git", "stow", "mise"]);
     const SAFE_NAME = /^[A-Za-z0-9._@+-]+$/;
@@ -889,15 +879,13 @@
     const PUA_REGEX = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFF}]/u;
     const PUA_GLOBAL_REGEX = /([\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFF}]+)/gu;
     const SETUP_SCRIPT_URL = new URL("/setup.sh", location.origin).href;
-    const COMFORT_ZIP = "https://github.com/microsoft/WindowsDeveloperConfig/archive/e4921dde0704380e8a61eef367cf0347b192bbdb.zip";
+    const SETUP_SHA256 = "__KAISIAN_SETUP_SHA256__";
 
     const messages = {
       en: {
         headline: "A few simple choices.<br>Get a <span class=\"accent\">pro</span> setup.",
-        headlineUbuntu: "A Linux setup, <span class=\"accent\">your</span> way.",
         headlineWindows: "Prepare Windows for Ubuntu.",
         intro: "Curated prompts, fonts, and tools — years of tuning, one page of choices.",
-        introUbuntu: "Choose your shell and development tools for native Ubuntu or Ubuntu in WSL. Run the setup inside Ubuntu as your regular Linux user.",
         introWindows: "Already have WSL and Ubuntu installed and no Windows settings to change? <a href=\"/ubuntu\">Go straight to Ubuntu setup.</a>",
         platform: "Platform",
         language: "Language",
@@ -907,7 +895,7 @@
         groups: "Prompt style",
         fonts: "Font",
         systemFont: "Menlo (macOS default)",
-        systemFontDetail: "Built into macOS. A fresh Ghostty setup uses 15 pt; no font download is needed.",
+        systemFontDetail: "Built-in macOS font with clean, evenly spaced letterforms.",
         multiline: "Two-line prompt",
         showTime: "Show time",
         previewTime: "Example prompt timestamp",
@@ -920,7 +908,7 @@
         piFootnote: "<sup>**</sup> Pi: Needs Node.js &gt;=22.19 and npm; the <a href=\"https://pi.dev/\" target=\"_blank\" rel=\"noopener\">official installer</a> can prompt about prerequisites, reinstall/migration, and launch.",
         otherBrewLabel: "Other Homebrew tools (comma separated)",
         otherBrewHelp: "Official Homebrew formula and cask names only; third-party taps using <code>/</code> are not supported. Names follow the same 64-character format rules below. Before applying dotfiles, the installer asks Homebrew to verify and classify each name. <a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">Browse packages</a>.",
-        otherBrewHelpUbuntu: "Official Homebrew formula names only; casks are macOS-only and are not available on Ubuntu. Third-party taps using <code>/</code> are not supported. Names follow the same 64-character format rules below. Before applying dotfiles, the installer asks Homebrew to verify each name. <a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">Browse packages</a>.",
+        otherBrewHelpUbuntu: "Only official Homebrew formulae are supported; casks are not available on Ubuntu. Third-party taps using <code>/</code> are not supported. Names follow the same 64-character format rules below. Before applying dotfiles, the installer asks Homebrew to verify each name. <a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">Browse packages</a>.",
         otherToolsLabel: "Other mise tools (comma separated)",
         otherToolsHelp: "Names must start with a lowercase letter or number, use only lowercase letters, numbers, <code>. _ @ + -</code>, contain no <code>..</code>, and be at most 64 characters. Installation also checks the <a href=\"https://mise.jdx.dev/registry.html\" target=\"_blank\" rel=\"noopener\">mise registry</a>.",
         invalidNames: "Invalid names",
@@ -933,28 +921,21 @@
         stowDescription: "Symlink manager for dotfiles",
         miseDescription: "Programming language and tool version manager",
         zshDescriptionUbuntu: "Installed on Ubuntu and set as the default login shell.",
-        commandTitle: "CURL",
-        commandTitleUbuntu: "BASH",
+        commandTitle: "SHELL",
         commandLabel: "Run this command in Terminal:",
-        commandLabelUbuntu: "After downloading and reviewing the script, run this in Ubuntu:",
-        notice: "Review <a href=\"/setup.sh\" target=\"_blank\" rel=\"noopener\">setup.sh</a> before running the command.",
-        noticeUbuntu: "The command uses the local <code>kaisian-setup.sh</code> file you downloaded and reviewed.",
-        ubuntuDownloadTitle: "Download and review the installer",
-        ubuntuDownloadIntro: "In the Ubuntu shell, download the script without running it. Review the downloaded file before using the selected command below.",
-        ubuntuReviewLink: "Review setup.sh",
-        ubuntuDownloadLabel: "Type this download command inside the Ubuntu shell:",
-        ubuntuRunInstructions: "After reviewing the downloaded file, run the generated command below from the same directory. It contains your selected setup options.",
-        windowsGuideTitle: "Prepare Windows Terminal and Ubuntu",
-        windowsStepOneTitle: "Install Windows Terminal and make it the default",
-        windowsStepOneBody: "In Command Prompt or PowerShell, install the stable version with WinGet:",
-        windowsInstallCommand: "winget install --id Microsoft.WindowsTerminal --exact --source winget",
-        windowsUpgradeCommand: "Already installed? Use <code>winget upgrade --id Microsoft.WindowsTerminal --exact --source winget</code> if you want to update. In Terminal, choose <strong>Settings → Startup → Default terminal application → Windows Terminal</strong> (not “Default profile”).",
-        windowsStepTwoTitle: "Prepare WSL and Ubuntu with Microsoft WSL Comfort",
-        windowsComfortPrepare: `Download and extract <a href="${COMFORT_ZIP}">Microsoft’s WSL Comfort repository (ZIP)</a>. Open PowerShell in the extracted <code>wsl-comfort</code> folder, not <code>src</code>. Keep the files together. Review the files and check the installer’s signature:`,
-        windowsComfortRunLabel: "If the status is Valid, the signer is Microsoft, and your security policy permits scripts, start interactive setup in that folder:",
-        windowsStepTwoBody: "Choose your Ubuntu distribution. Only at the <strong>Linux installation plan</strong> prompt <code>Proceed with setup?</code>, type <strong>n</strong> and press Enter (Enter alone means yes). Comfort then installs the Windows fonts and Terminal profile. If enabling WSL requires a restart, save your work and sign back in to continue.<br><br>If Defender or execution policy blocks the script, stop; do not change security settings. <a href=\"https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort#from-a-clone\" target=\"_blank\" rel=\"noopener\">Microsoft’s local installation guide</a>.",
-        windowsStepThreeTitle: "Open Ubuntu, then continue with kaisian",
-        windowsStepThreeBody: "In Windows Terminal open <strong>Comfort Shell - &lt;distro&gt;</strong>. Its font is Cascadia Mono NF at 13 pt. Create a Linux account if prompted. Once you see the Ubuntu prompt as your regular user, <a href=\"/ubuntu\">continue to the Ubuntu setup page</a>. Run its commands there, not in PowerShell.",
+        commandLabelUbuntu: "Run this command in Ubuntu:",
+        reviewScript: "Review the installer (setup.sh)",
+        windowsTerminalTitle: "Install Windows Terminal with WinGet and make it the default",
+        windowsTerminalDefault: "Copy the commands below and paste them into PowerShell. If Windows Terminal warns about pasting multiple lines, select “Paste anyway”:",
+        windowsTerminalVersion: "Windows 11 22H2 or later.",
+        windowsComfortTitle: "Run Microsoft’s WSL Comfort",
+        windowsComfortInstructions: "Run this command in PowerShell:",
+        windowsComfortInstalls: "Installs: WSL, Ubuntu, Cascadia Code NF and Cascadia Mono NF.",
+        windowsComfortSettings: "Terminal profile: Comfort Shell (Cascadia Mono NF, 13 pt).",
+        windowsUbuntuTitle: "Open Ubuntu in WSL and continue setup in Ubuntu",
+        windowsUbuntuLink: "Go to the Ubuntu setup instructions",
+        windowsUbuntuAccount: "If prompted, create a Linux username and password.",
+        copyWindows: "Copy",
         selectGroupPrompt: "Select at least one dotfile group to generate an install command.",
         copy: "[ COPY ]",
         copied: "[ COPIED ]",
@@ -964,11 +945,9 @@
       },
       "zh-TW": {
         headline: "直覺點選，<br><span class=\"accent\">職人</span>配置",
-        headlineUbuntu: "依照<span class=\"accent\">你的方式</span>設定 Linux。",
-        headlineWindows: "在Windows上準備好Ubuntu",
+        headlineWindows: "在 Windows 上準備好 Ubuntu",
         intro: "精選的提示字元、字型與工具——多年調校，一行安裝。",
-        introUbuntu: "為原生 Ubuntu 或 WSL 中的 Ubuntu 選擇 shell 與開發工具，並以一般 Linux 使用者身分在 Ubuntu 內執行安裝程式。",
-        introWindows: "已安裝好wsl及ubuntu，也不需要變更 Windows 設定？<a href=\"/ubuntu\">直接前往 Ubuntu 安裝頁</a>。",
+        introWindows: "已安裝好 WSL 及 Ubuntu，也不需要變更 Windows 設定？<a href=\"/ubuntu\">直接前往 Ubuntu 安裝頁</a>。",
         platform: "平台",
         language: "語言",
         pageTitle: "kaisian — 設定你的 Mac",
@@ -977,7 +956,7 @@
         groups: "提示字元樣式",
         fonts: "字型",
         systemFont: "Menlo（macOS 內建）",
-        systemFontDetail: "macOS 內建字型。全新安裝的 Ghostty 使用 15 pt，不需另外下載字型。",
+        systemFontDetail: "macOS 內建字型，字形簡潔，字距均勻。",
         multiline: "雙行顯示",
         showTime: "顯示時間",
         previewTime: "提示字元時間範例",
@@ -990,7 +969,7 @@
         piFootnote: "<sup>**</sup> Pi：需要 Node.js &gt;=22.19 與 npm；<a href=\"https://pi.dev/\" target=\"_blank\" rel=\"noopener\">官方安裝程式</a>可能會針對前置需求、重新安裝／遷移與啟動進行互動詢問。",
         otherBrewLabel: "其他 Homebrew 工具 (逗號分隔)",
         otherBrewHelp: "僅支援官方 Homebrew formula 與 cask 名稱；不支援含 <code>/</code> 的第三方 tap。名稱使用下方相同的 64 字元格式規則；installer 會在套用設定檔前請 Homebrew 驗證並辨識每個名稱。<a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">瀏覽套件</a>。",
-        otherBrewHelpUbuntu: "僅支援官方 Homebrew formula 名稱；cask 僅適用於 macOS，在 Ubuntu 無法使用。不支援含 <code>/</code> 的第三方 tap。名稱使用下方相同的 64 字元格式規則；installer 會在套用設定檔前請 Homebrew 驗證每個名稱。<a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">瀏覽套件</a>。",
+        otherBrewHelpUbuntu: "僅支援官方 Homebrew formula；cask 在 Ubuntu 無法使用。不支援含 <code>/</code> 的第三方 tap。名稱使用下方相同的 64 字元格式規則；installer 會在套用設定檔前請 Homebrew 驗證每個名稱。<a href=\"https://formulae.brew.sh/\" target=\"_blank\" rel=\"noopener\">瀏覽套件</a>。",
         otherToolsLabel: "其他 mise 工具 (逗號分隔)",
         otherToolsHelp: "名稱須以小寫英文字母或數字開頭，後續僅可使用小寫英數與 <code>. _ @ + -</code>，不可包含 <code>..</code>，且最多 64 字元；安裝前仍會檢查 <a href=\"https://mise.jdx.dev/registry.html\" target=\"_blank\" rel=\"noopener\">mise registry</a>。",
         invalidNames: "格式錯誤",
@@ -1003,28 +982,21 @@
         stowDescription: "以符號連結管理設定檔",
         miseDescription: "程式語言與工具版本管理器",
         zshDescriptionUbuntu: "在 Ubuntu 安裝並設為預設登入 shell。",
-        commandTitle: "CURL",
-        commandTitleUbuntu: "BASH",
+        commandTitle: "SHELL",
         commandLabel: "在終端機執行這行指令：",
-        commandLabelUbuntu: "下載並檢閱安裝程式後，在 Ubuntu 執行這行指令：",
-        notice: "執行前請先檢閱<a href=\"/setup.sh\" target=\"_blank\" rel=\"noopener\">setup.sh</a>。",
-        noticeUbuntu: "這行指令會使用你下載並檢閱過的本機 <code>kaisian-setup.sh</code> 檔案。",
-        ubuntuDownloadTitle: "下載並檢閱安裝程式",
-        ubuntuDownloadIntro: "在 Ubuntu shell 中下載指令碼，但不要立即執行。使用下方選取的指令前，請先檢閱下載的檔案。",
-        ubuntuReviewLink: "檢閱 setup.sh",
-        ubuntuDownloadLabel: "請在 Ubuntu shell 內輸入此下載指令：",
-        ubuntuRunInstructions: "檢閱下載的檔案後，請在同一個資料夾執行下方產生的指令。指令包含你選擇的設定選項。",
-        windowsGuideTitle: "準備 Windows Terminal 與 Ubuntu",
-        windowsStepOneTitle: "安裝 Windows Terminal，並設為預設終端機",
-        windowsStepOneBody: "在命令提示字元或 PowerShell 用 WinGet 安裝正式版：",
-        windowsInstallCommand: "winget install --id Microsoft.WindowsTerminal --exact --source winget",
-        windowsUpgradeCommand: "已安裝且想更新，請用 <code>winget upgrade --id Microsoft.WindowsTerminal --exact --source winget</code>。開啟 Terminal → <strong>設定 → 啟動 → 預設終端機應用程式 → Windows Terminal</strong>；不是「預設設定檔」。",
-        windowsStepTwoTitle: "用微軟 WSL Comfort 準備 WSL 與 Ubuntu",
-        windowsComfortPrepare: `下載並解壓縮<a href="${COMFORT_ZIP}">微軟官方專案 ZIP</a>。保留完整檔案，在解壓縮後的 <code>wsl-comfort</code> 資料夾開啟 PowerShell（不是 <code>src</code>）。先檢閱檔案，再確認安裝腳本的簽章：`,
-        windowsComfortRunLabel: "確認狀態為 Valid、簽署者是 Microsoft，且電腦允許執行腳本後，在同一個資料夾執行互動式安裝：",
-        windowsStepTwoBody: "選擇目標 Ubuntu。只有在 <strong>Linux 安裝計畫</strong>詢問 <code>Proceed with setup?</code> 時，輸入 <strong>n</strong> 再按 Enter（只按 Enter 代表同意）。Comfort 接著會安裝 Windows 字型與 Terminal 設定檔。若首次啟用 WSL 要求重開機，請先存檔，重新登入後接續。<br><br>若 Defender 或執行原則封鎖腳本，請停止，不要變更安全設定。<a href=\"https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort#from-a-clone\" target=\"_blank\" rel=\"noopener\">微軟官方本機安裝說明</a>。",
-        windowsStepThreeTitle: "開啟 Ubuntu，繼續執行 kaisian",
-        windowsStepThreeBody: "在 Windows Terminal 開啟 <strong>Comfort Shell - &lt;發行版名稱&gt;</strong> 分頁，預設字型為 Cascadia Mono NF、13 pt。如果系統要求，先建立 Linux 帳號。看到一般使用者的 Ubuntu 提示字元後，<a href=\"/ubuntu\">前往 Ubuntu 安裝頁</a>，將指令貼在 Ubuntu 裡，而不是 PowerShell。",
+        commandLabelUbuntu: "在 Ubuntu 執行這行指令：",
+        reviewScript: "檢閱安裝腳本（setup.sh）",
+        windowsTerminalTitle: "用 WinGet 安裝 Windows Terminal，並設為預設終端機",
+        windowsTerminalDefault: "複製以下指令並貼入 PowerShell。若 Windows Terminal 顯示多行貼上警告，請選擇「仍要貼上」：",
+        windowsTerminalVersion: "適用於 Windows 11 22H2 或更新版本。",
+        windowsComfortTitle: "執行微軟官方 WSL Comfort",
+        windowsComfortInstructions: "在 PowerShell 中執行下列指令：",
+        windowsComfortInstalls: "安裝：WSL、Ubuntu、Cascadia Code NF、Cascadia Mono NF。",
+        windowsComfortSettings: "Terminal 設定檔：Comfort Shell（Cascadia Mono NF，13 pt）。",
+        windowsUbuntuTitle: "進入 WSL 的 Ubuntu 中，並繼續 Ubuntu 上的設定",
+        windowsUbuntuLink: "前往 Ubuntu 設定步驟頁面",
+        windowsUbuntuAccount: "依提示建立 Linux 使用者名稱與密碼。",
+        copyWindows: "複製",
         selectGroupPrompt: "請至少選取一個設定檔群組以產生安裝指令。",
         copy: "[ 複製 ]",
         copied: "[ 已複製 ]",
@@ -1548,7 +1520,7 @@
         labelKey: "otherBrewLabel",
         helpKey: "otherBrewHelp",
         promptKey: "invalidBrewPrompt",
-        placeholder: "e.g. jq, visual-studio-code",
+        placeholder: isUbuntu() ? "jq, duckdb, vim" : "jq, duckdb, visual-studio-code",
         value: state.customBrewInput,
         onInput: value => { state.customBrewInput = value; },
       });
@@ -1807,9 +1779,8 @@
       options.push(["--lang", state.lang]);
       if (DOTFILES_REF_META) options.push(["--ref", DOTFILES_REF]);
 
-      const command = isUbuntu()
-        ? ["bash ./kaisian-setup.sh", ...options.flat()].join(" ")
-        : ["curl -fsSL", SETUP_SCRIPT_URL, "| bash -s --", ...options.flat()].join(" ");
+      const checksum = isUbuntu() ? "sha256sum" : "shasum -a 256";
+      const command = `(f=$(mktemp) && trap 'rm -f "$f"' EXIT && curl -fsSL '${SETUP_SCRIPT_URL}' -o "$f" && printf '%s  %s\\n' ${SETUP_SHA256} "$f" | ${checksum} -c - && bash "$f" ${options.flat().join(" ")})`;
 
       byId("command").value = command;
       resizeCommand();
@@ -1827,14 +1798,14 @@
       for (const [id, key] of [
         ["language-label", "language"],
         ["command-title", "commandTitle"],
-        ["command-label", "commandLabel"],
-        ["copy", "copy"]
+        ["command-label", "commandLabel"]
       ]) {
         const el = byId(id);
         if (el) el.textContent = text(key);
       }
+      for (const button of copyButtons) button.textContent = text("copy");
       byId("intro").innerHTML = text("intro");
-      byId("notice").innerHTML = text("notice");
+      byId("review-script").textContent = text("reviewScript");
       byId("headline").innerHTML = text("headline");
       byId("command-prompt").textContent = "$";
       document.querySelectorAll(".lang-link[data-lang]").forEach(button => {
@@ -1850,24 +1821,16 @@
       });
 
       byId("windows-guide").hidden = !isWindows();
-      byId("windows-guide-title").textContent = text("windowsGuideTitle");
-      byId("windows-step-one-title").textContent = text("windowsStepOneTitle");
-      byId("windows-step-one-body").textContent = text("windowsStepOneBody");
-      byId("windows-install-command").textContent = text("windowsInstallCommand");
-      byId("windows-upgrade-command").innerHTML = text("windowsUpgradeCommand");
-      byId("windows-step-two-title").textContent = text("windowsStepTwoTitle");
-      byId("windows-comfort-prepare").innerHTML = text("windowsComfortPrepare");
-      byId("windows-comfort-run-label").textContent = text("windowsComfortRunLabel");
-      byId("windows-step-two-body").innerHTML = text("windowsStepTwoBody");
-      byId("windows-step-three-title").textContent = text("windowsStepThreeTitle");
-      byId("windows-step-three-body").innerHTML = text("windowsStepThreeBody");
-      byId("ubuntu-download-panel").hidden = !isUbuntu();
-      byId("ubuntu-download-title").textContent = text("ubuntuDownloadTitle");
-      byId("ubuntu-download-intro").textContent = text("ubuntuDownloadIntro");
-      byId("ubuntu-review-link").textContent = text("ubuntuReviewLink");
-      byId("ubuntu-download-label").textContent = text("ubuntuDownloadLabel");
-      byId("ubuntu-download-command").textContent = `curl -fL -o kaisian-setup.sh ${SETUP_SCRIPT_URL}`;
-      byId("ubuntu-run-instructions").textContent = text("ubuntuRunInstructions");
+      byId("windows-terminal-title").textContent = text("windowsTerminalTitle");
+      byId("windows-terminal-default").textContent = text("windowsTerminalDefault");
+      byId("windows-terminal-version").textContent = text("windowsTerminalVersion");
+      byId("windows-comfort-title").textContent = text("windowsComfortTitle");
+      byId("windows-comfort-installs").textContent = text("windowsComfortInstalls");
+      byId("windows-comfort-settings").textContent = text("windowsComfortSettings");
+      byId("windows-comfort-instructions").textContent = text("windowsComfortInstructions");
+      byId("windows-ubuntu-title").textContent = text("windowsUbuntuTitle");
+      byId("windows-ubuntu-link").textContent = text("windowsUbuntuLink");
+      byId("windows-ubuntu-account").textContent = text("windowsUbuntuAccount");
 
       byId("status").hidden = isWindows();
       byId("status").textContent = state.error ? text("error") : state.manifest ? "" : text("loading");
@@ -1909,6 +1872,9 @@
         const response = await fetch(manifestUrl, IS_LOCAL ? { cache: "no-store" } : undefined);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         state.manifest = validateManifest(await response.json());
+        if (isMacos()) {
+          state.font = state.manifest.fonts.find(font => font.cask === "font-sauce-code-pro-nerd-font")?.cask ?? "";
+        }
         const prompts = (state.manifest.groups ?? []).filter(g => g.kind === "prompt");
         const defaultPrompt = (state.manifest.profiles?.default ?? []).find(name => prompts.some(p => p.name === name)) || prompts[0]?.name || "";
         state.prompt = defaultPrompt;
@@ -1924,19 +1890,34 @@
       render();
     }
     byId("choices").addEventListener("submit", event => event.preventDefault());
-    byId("copy").addEventListener("click", async () => {
-      gtag('event', 'copy_command_click');
-      let copied = false;
-      try {
-        await navigator.clipboard.writeText(byId("command").value);
-        copied = true;
-      } catch {
-        byId("command").focus();
-        byId("command").select();
-        try { copied = document.execCommand("copy"); } catch { /* Leave manual */ }
-      }
-      byId("copy-status").textContent = text(copied ? "copied" : "copyFailed");
-    });
+    const copyButtons = document.querySelectorAll("button[data-copy-target]");
+    for (const button of copyButtons) {
+      button.addEventListener("click", async () => {
+        gtag('event', 'copy_command_click');
+        const source = byId(button.dataset.copyTarget);
+        const isInput = source instanceof HTMLTextAreaElement;
+        let copied = false;
+        try {
+          await navigator.clipboard.writeText(isInput ? source.value : source.textContent);
+          copied = true;
+        } catch {
+          if (isInput) {
+            source.focus();
+            source.select();
+          } else {
+            const range = document.createRange();
+            range.selectNodeContents(source);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+          try { copied = document.execCommand("copy"); } catch { /* Leave selected for manual copy. */ }
+        }
+        for (const other of copyButtons) other.textContent = text("copy");
+        const status = isInput ? byId("copy-status") : button;
+        status.textContent = text(copied ? "copied" : "copyFailed");
+      });
+    }
 
     window.addEventListener("resize", resizeCommand);
 

@@ -5,9 +5,10 @@ import fixture from "./web/fixtures/manifest.json";
 
 const pages = new Set(["/macos", "/ubuntu", "/windows"]);
 const legacy = new Map([["mac", "/macos"], ["macos", "/macos"], ["windows", "/windows"], ["ubuntu", "/ubuntu"]]);
+let installerSha256;
 
 export default {
-  fetch(request, env = {}) {
+  async fetch(request, env = {}) {
     const url = new URL(request.url);
     const { pathname } = url;
     const head = request.method === "HEAD";
@@ -43,7 +44,12 @@ export default {
     // Test deployments must use the same dotfiles ref for the catalog and installer.
     const ref = env.KAISIAN_DOTFILES_REF;
     if (ref && !/^[0-9a-f]{40}$/.test(ref)) return send("Invalid dotfiles revision\n", "text/plain", 500);
-    const page = ref ? html.replace("<head>", `<head><meta name="kaisian-dotfiles-ref" content="${ref}">`) : html;
+    if (!installerSha256) {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(installer));
+      installerSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    }
+    const verifiedPage = html.replace("__KAISIAN_SETUP_SHA256__", installerSha256);
+    const page = ref ? verifiedPage.replace("<head>", `<head><meta name="kaisian-dotfiles-ref" content="${ref}">`) : verifiedPage;
     return send(page, "text/html; charset=utf-8", 200, { "Cache-Control": "no-cache" });
   },
 };
