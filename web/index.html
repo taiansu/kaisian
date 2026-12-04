@@ -790,8 +790,9 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
             <code id="windows-ubuntu-command">wsl -d Ubuntu</code>
             <button type="button" data-copy-target="windows-ubuntu-command" aria-live="polite"></button>
           </div>
-          <p><a id="windows-ubuntu-link" href="/ubuntu"></a></p>
           <p role="note"><em>* <span id="windows-ubuntu-account"></span></em></p>
+          <p id="windows-ubuntu-default-profile"></p>
+          <p><a id="windows-ubuntu-link" href="/ubuntu"></a></p>
         </li>
       </ol>
     </section>
@@ -936,6 +937,7 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         windowsUbuntuTitle: "Open Ubuntu in WSL and continue setup in Ubuntu",
         windowsUbuntuLink: "Go to the Ubuntu setup instructions",
         windowsUbuntuAccount: "If prompted, create a Linux username and password.",
+        windowsUbuntuDefaultProfile: "To open Ubuntu by default in Windows Terminal, go to Settings → Startup → Default profile, select the matching Comfort Shell profile (e.g. Comfort Shell - Ubuntu), and save.",
         copyWindows: "Copy",
         selectGroupPrompt: "Select at least one dotfile group to generate an install command.",
         copy: "[ COPY ]",
@@ -997,6 +999,7 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         windowsUbuntuTitle: "進入 WSL 的 Ubuntu 中，並繼續 Ubuntu 上的設定",
         windowsUbuntuLink: "前往 Ubuntu 設定步驟頁面",
         windowsUbuntuAccount: "依提示建立 Linux 使用者名稱與密碼。",
+        windowsUbuntuDefaultProfile: "若想以後開啟 Windows Terminal 就直接進入 Ubuntu，請到「設定 → 啟動 → 預設設定檔」，選擇對應的 Comfort Shell 設定檔（例如 Comfort Shell - Ubuntu），並儲存。",
         copyWindows: "複製",
         selectGroupPrompt: "請至少選取一個設定檔群組以產生安裝指令。",
         copy: "[ 複製 ]",
@@ -1830,6 +1833,7 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       byId("windows-ubuntu-title").textContent = text("windowsUbuntuTitle");
       byId("windows-ubuntu-link").textContent = text("windowsUbuntuLink");
       byId("windows-ubuntu-account").textContent = text("windowsUbuntuAccount");
+      byId("windows-ubuntu-default-profile").textContent = text("windowsUbuntuDefaultProfile");
 
       byId("status").hidden = isWindows();
       byId("status").textContent = state.error ? text("error") : state.manifest ? "" : text("loading");
