@@ -845,6 +845,7 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       : DOTFILES_REF_META
         ? `https://raw.githubusercontent.com/taiansu/dotfiles/${encodeURIComponent(DOTFILES_REF)}/.kaisian.json`
         : REMOTE_MANIFEST_URL;
+    const DEFAULT_FONT_CASK = "font-sauce-code-pro-nerd-font";
     const FIXED_LANGS = [
       { value: "python", label: "python" },
       { value: "node", label: "node" },
@@ -1398,14 +1399,12 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       selectEl.className = "styled-select";
       selectEl.setAttribute("aria-label", text("fonts"));
       selectEl.setAttribute("aria-describedby", "font-detail");
-      selectEl.append(new Option(text("systemFont"), ""));
+      const hasDefaultFont = fonts.some(font => font.cask === DEFAULT_FONT_CASK);
+      selectEl.append(new Option(text("systemFont"), "", !hasDefaultFont, state.font === ""));
 
       for (const font of fonts) {
-        const opt = document.createElement("option");
-        opt.value = font.cask;
-        opt.textContent = font.preview || font.family;
+        const opt = new Option(font.preview || font.family, font.cask, font.cask === DEFAULT_FONT_CASK, font.cask === state.font);
         opt.title = description(font);
-        if (font.cask === state.font) opt.selected = true;
         selectEl.append(opt);
       }
 
@@ -1873,7 +1872,7 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         state.manifest = validateManifest(await response.json());
         if (isMacos()) {
-          state.font = state.manifest.fonts.find(font => font.cask === "font-sauce-code-pro-nerd-font")?.cask ?? "";
+          state.font = state.manifest.fonts.find(font => font.cask === DEFAULT_FONT_CASK)?.cask ?? "";
         }
         const prompts = (state.manifest.groups ?? []).filter(g => g.kind === "prompt");
         const defaultPrompt = (state.manifest.profiles?.default ?? []).find(name => prompts.some(p => p.name === name)) || prompts[0]?.name || "";
