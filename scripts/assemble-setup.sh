@@ -10,8 +10,12 @@ assemble() {
     /^\/\/ BEGIN generated planner$/ {
       if (begun++) exit 1
       print
-      for (i = 1; i <= 3; ++i) {
-        path = "installer/" (i == 1 ? "manifest" : i == 2 ? "selection" : "run") ".js"
+      paths[1] = "installer/manifest.js"
+      paths[2] = "installer/selection.js"
+      paths[3] = "installer/run.js"
+      paths[4] = "installer/node-run.js"
+      for (i = 1; i <= 4; ++i) {
+        path = paths[i]
         while ((n = (getline line < path)) > 0) {
           if (line == "KAISIAN_PLANNER_JS") exit 1
           print line

@@ -268,6 +268,7 @@
     {
       "cask": "font-sauce-code-pro-nerd-font",
       "family": "SauceCodePro NFM",
+      "nerd_font": "SourceCodePro",
       "preview": "Source Code Pro",
       "description": {
         "en": "Neutral styling and airy spacing for a clean, understated look.",
@@ -277,6 +278,7 @@
     {
       "cask": "font-jetbrains-mono-nerd-font",
       "family": "JetBrainsMono NFM",
+      "nerd_font": "JetBrainsMono",
       "preview": "JetBrains Mono",
       "description": {
         "en": "Tall lowercase letters with programming ligatures.",
@@ -286,6 +288,7 @@
     {
       "cask": "font-fira-code-nerd-font",
       "family": "FiraCode NFM",
+      "nerd_font": "FiraCode",
       "preview": "Fira Code",
       "description": {
         "en": "Rich ligatures join common programming operators.",
@@ -295,6 +298,7 @@
     {
       "cask": "font-blex-mono-nerd-font",
       "family": "BlexMono NFM",
+      "nerd_font": "IBMPlexMono",
       "preview": "IBM Plex Mono",
       "description": {
         "en": "Geometric forms with a humanist touch.",
@@ -304,6 +308,7 @@
     {
       "cask": "font-ubuntu-mono-nerd-font",
       "family": "UbuntuMono NFM",
+      "nerd_font": "UbuntuMono",
       "preview": "Ubuntu Mono",
       "description": {
         "en": "Rounded, compact forms with a distinctive character.",

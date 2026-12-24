@@ -149,14 +149,18 @@ function parseManifest(text, isPackageDirectory, tables, isCheckoutFile) {
       const cask = token(required(font, 'cask', 'font_missing_cask', i), 'font_invalid_cask', i);
       unique(fontCasks, cask, 'font_duplicate_cask');
       if (has(font, 'preview') && typeof font.preview !== 'string') invalid('font_invalid_preview', i);
+      if (has(font, 'nerd_font') &&
+          (typeof font.nerd_font !== 'string' || !font.nerd_font.length ||
+           /[^A-Za-z0-9]/.test(font.nerd_font))) {
+        invalid('font_invalid_nerd_font', i);
+      }
       const family = required(font, 'family', 'font_missing_family', i);
       fieldText(family, 'font_empty_family', 'font_control_char', i);
       localized(required(font, 'description', 'font_missing_description', i), 'description', i);
-      keys(font, ['cask', 'family', 'description', 'preview'], 'font_unknown_key', i);
+      keys(font, ['cask', 'family', 'description', 'preview', 'nerd_font'], 'font_unknown_key', i);
       tables['fonts.tsv'].push([cask, family]);
     });
   }
-
   const brewNames = new Set();
   if (has(manifest, 'brew')) {
     array(manifest.brew, 'brew_not_array').forEach((item, i) => {

@@ -6089,6 +6089,18 @@ generated_install_inputs_and_font_content_case() {
     elixir_line=$(grep -n 'elixir = "latest"' "$mise_file" | cut -d: -f1)
     test "$erlang_line" -lt "$elixir_line" || exit 1
 
+    SELECTED_FONT=''
+    write_font_override || exit 1
+    test "$(cat "$font_file")" = "$font_content" || exit 1
+    SELECTED_FONT=system
+    validate_custom_selections || exit 1
+    DRY_RUN=1 write_font_override || exit 1
+    test "$(cat "$font_file")" = "$font_content" || exit 1
+    write_font_override || exit 1
+    assert_not_exists "$font_file" || exit 1
+    generate_install_inputs || exit 1
+    if grep -q '^cask "system"' "$brewfile"; then exit 1; fi
+
     cleanup
     trap - EXIT
     exit 0
@@ -6205,11 +6217,42 @@ install_execution_and_flags_case() {
     install_packages || exit 1
     install_languages || exit 1
     test "$(cat "$brew_log")" = "bundle --file=$STATE_ROOT/$KAISIAN_TEST_TIME/Brewfile" || exit 1
-    test "$(cat "$mise_log")" = "$(printf 'registry\ninstall\n')" || exit 1
+    test "$(cat "$mise_log")" = "$(printf 'registry\ninstall python erlang elixir')" || exit 1
     conf="$test_home/.config/mise/conf.d/kaisian.toml"
     test -f "$conf" || exit 1
     test "$(cat "$conf")" = "$(cat "$STATE_ROOT/$KAISIAN_TEST_TIME/mise.toml")" || exit 1
     assert_contains "$(cat "$conf")" 'erlang = "latest"' || exit 1
+
+    # An unrelated global config must neither expand the install list nor be rewritten.
+    global_conf="$test_home/.config/mise/config.toml"
+    printf '[tools]\nerlang = "29.0.3"\nelixir = "1.20.2-otp-29"\n' > "$global_conf"
+    cp "$global_conf" "$ROOT/mise-before.toml"
+    : > "$mise_log"
+    SELECTED_LANGS='python,node,rust,bun,go'
+    generate_install_inputs || exit 1
+    KAISIAN_MISE_REGISTRY="$(printf '%s\n' python node rust bun go erlang elixir)" install_languages || exit 1
+    test "$(cat "$mise_log")" = "$(printf 'registry\ninstall python node rust bun go')" || exit 1
+    cmp "$global_conf" "$ROOT/mise-before.toml" || exit 1
+    assert_contains "$(cat "$conf")" 'elixir = "latest"' || exit 1
+    assert_contains "$(cat "$conf")" 'erlang = "latest"' || exit 1
+    test "$(grep -c '^python =' "$conf")" = 1 || exit 1
+
+    # A subset, an addition and an empty selection preserve pins and comments.
+    printf '[tools]\npython = "3.12" # pinned\nnode = "22"\ngo = "latest"\n' > "$conf"
+    cp "$conf" "$ROOT/expected-tools"
+    for langs in python python,zig zig ''; do
+      SELECTED_LANGS="$langs"
+      generate_install_inputs || exit 1
+      install_languages || exit 1
+      if test "$langs" = python,zig; then printf 'zig = "latest"\n' >> "$ROOT/expected-tools"; fi
+      cmp "$ROOT/expected-tools" "$conf" || exit 1
+    done
+    printf '[tools]\npython = ["3.12", "3.13"]\n' > "$conf"
+    cp "$conf" "$ROOT/expected-tools"
+    SELECTED_LANGS=node
+    generate_install_inputs || exit 1
+    if (install_languages) >/dev/null 2>&1; then exit 1; fi
+    cmp "$ROOT/expected-tools" "$conf" || exit 1
 
     # 2. Unknown registry tool aborts before mise install and before writing conf.d
     rm -f "$conf"
@@ -6223,7 +6266,7 @@ install_execution_and_flags_case() {
     test "$(cat "$mise_log")" = 'registry' || exit 1
     test ! -e "$conf" || exit 1
 
-    # 3. Missing mise is installed through brew, then discovered on PATH; config still lands
+    # 3. Bootstrap mise without creating an empty config.
     : > "$brew_log"
     : > "$mise_log"
     rm -f "$conf"
@@ -6238,7 +6281,7 @@ install_execution_and_flags_case() {
     ) || exit 1
     test "$(cat "$brew_log")" = 'install mise' || exit 1
     test ! -s "$mise_log" || exit 1
-    test "$(cat "$conf")" = '[tools]' || exit 1
+    assert_not_exists "$conf" || exit 1
     SELECTED_LANGS='python,elixir'
 
     # 4. --stow-only skips generation and installation
@@ -6272,6 +6315,18 @@ install_execution_and_flags_case() {
   ) || return 1
   return 0
 }
+
+homebrew_installer_confirmation_case() (
+  export KAISIAN_TESTING=1
+  . "$SCRIPT"
+  unset NONINTERACTIVE
+  KAISIAN_BREW_INSTALLER='child_mode=$(/usr/bin/printenv NONINTERACTIVE || printf unset)'
+  install_homebrew || exit 1
+  test "$child_mode" = unset || exit 1
+  parse_args --yes
+  install_homebrew || exit 1
+  test "$child_mode" = 1 && test "${NONINTERACTIVE+x}" != x
+)
 
 # Bootstrap with fake brew records `install git stow` only for missing ones
 bootstrap_fake_brew_records_missing_case() {
@@ -6577,6 +6632,8 @@ feature_copy_conflict_backup_and_mode_case() {
     # Verify mode is 600 (-rw-------)
     target_mode=$(/usr/bin/stat -f '%Lp' "$new_target_file" 2>/dev/null)
     test "$target_mode" = '600' || exit 1
+    preflight_targets || exit 1
+    test ! -s "$CONFLICTS_FILE" || exit 1
 
     cleanup
     trap - EXIT
@@ -6935,6 +6992,7 @@ agents_selection_and_validation_case() {
 case "$1" in
   https://chatgpt.com/codex/install.sh) selected=codex ;;
   https://pi.dev/install.sh) selected=pi ;;
+  https://antigravity.google/cli/install.sh) selected=agy ;;
   *) exit 67 ;;
 esac
 printf 'mkdir "$HOME/selected-%s"\n' "$selected" > "$2"
@@ -6943,14 +7001,14 @@ EOF
     export KAISIAN_AGENT_DOWNLOADER="$downloader"
     for args_form in spaced equals; do
       if test "$args_form" = spaced; then
-        parse_args --agents ' pi , codex , pi , codex '
+        parse_args --agents ' pi , agy , codex , agy '
       else
-        parse_args --agents=codex,pi,codex
+        parse_args --agents=agy,codex,pi,codex
       fi
       install_agents || exit 1
-      test -d "$HOME/selected-codex" && test -d "$HOME/selected-pi" || exit 1
+      test -d "$HOME/selected-codex" && test -d "$HOME/selected-pi" && test -d "$HOME/selected-agy" || exit 1
       test ! -e "$HOME/selected-claude" && test ! -e "$HOME/selected-omp" || exit 1
-      rmdir "$HOME/selected-codex" "$HOME/selected-pi" || exit 1
+      rmdir "$HOME/selected-codex" "$HOME/selected-pi" "$HOME/selected-agy" || exit 1
     done
     cleanup
     trap - EXIT
@@ -6982,16 +7040,17 @@ EOF
     chmod +x "$downloader"
     export KAISIAN_AGENT_DOWNLOADER="$downloader"
 
-    # 1. --dry-run with all four agents prints official commands in order without downloading/executing
+    # 1. --dry-run lists selected official commands without downloading/executing
     DRY_RUN=1
     STOW_ONLY=0
-    SELECTED_AGENTS='codex, claude, pi, omp, codex'
+    SELECTED_AGENTS='codex, claude, pi, omp, agy, codex'
     out_dry=$(install_agents 2>&1) || exit 1
     for official_source in \
       https://chatgpt.com/codex/install.sh \
       https://claude.ai/install.sh \
       https://pi.dev/install.sh \
-      https://omp.sh/install; do
+      https://omp.sh/install \
+      'https://antigravity.google/cli/install.sh | bash'; do
       assert_contains "$out_dry" "$official_source" || exit 1
     done
     test ! -s "$dl_log" || exit 1
@@ -7006,7 +7065,7 @@ EOF
     # 3. --stow-only skips agent installation even when agents are selected
     DRY_RUN=0
     STOW_ONLY=1
-    SELECTED_AGENTS='codex,claude,pi,omp'
+    SELECTED_AGENTS='codex,claude,pi,omp,agy'
     out_stow_only=$(install_agents 2>&1) || exit 1
     test -z "$out_stow_only" || exit 1
     test ! -s "$dl_log" || exit 1
@@ -7019,6 +7078,26 @@ EOF
   return 0
 }
 
+
+agents_codex_noninteractive_case() (
+  export KAISIAN_TESTING=1
+  unset CODEX_NON_INTERACTIVE
+  . "$SCRIPT"
+  target_home=$(make_home)
+  probe="$target_home/agent.sh"
+  printf '%s\n' 'printf "%s\n" "${CODEX_NON_INTERACTIVE-unset}"' > "$probe"
+  ASSUME_YES=0
+  test "$(run_agent_child codex "$target_home" "$PATH" /bin/sh "$probe")" = unset || exit 1
+  ASSUME_YES=1
+  for id in codex claude pi omp agy; do
+    expected=unset
+    if test "$id" = codex; then expected=1; fi
+    test "$(run_agent_child "$id" "$target_home" "$PATH" /bin/sh "$probe")" = "$expected" || exit 1
+  done
+  DRY_RUN=1
+  SELECTED_AGENTS=codex
+  assert_contains "$(install_agents)" 'CODEX_NON_INTERACTIVE=1 sh'
+)
 
 agents_failure_handling_and_partial_download_case() {
   (
@@ -7105,6 +7184,48 @@ EOF
     exit 0
   ) || return 1
   return 0
+}
+
+incremental_update_case() {
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+    HOME=$(make_home)
+    fake_tools=$(make_fake_bin)
+    make_behavioral_mock_stow "$fake_tools"
+    export KAISIAN_STOW_EXEC="$fake_tools/stow"
+    export KAISIAN_GIT_EXEC="$FAKE_GIT"
+    export KAISIAN_FAKE_GIT_MAP="$ROOT/incremental-map"
+    remote=$(make_remote_repo)
+    printf 'https://github.com/taiansu/dotfiles=%s\n' "$remote" > "$KAISIAN_FAKE_GIT_MAP"
+    mkdir -p "$remote"/{home,prompt-default,prompt-pure,karabiner}
+    cp "${SCRIPT%/*}/tests/fixtures/manifest-v2.json" "$remote/.kaisian.json"
+    printf '{}\n' > "$remote/karabiner/default.json"
+    printf 'shared\n' > "$remote/home/dot-shared"
+    printf 'original\n' > "$remote/home/dot-personal"
+    printf 'pure\n' > "$remote/prompt-pure/dot-prompt"
+    printf 'default\n' > "$remote/prompt-default/dot-prompt"
+    git -C "$remote" add . && git -C "$remote" commit -qm prompts || exit 1
+    PATH="$fake_tools:/usr/bin:/bin"
+    (main --ref main --yes --prompt prompt-pure --multiline true --font font-sauce-code-pro-nerd-font --langs python,node) || exit 1
+    test "$(cat "$HOME/.prompt")" = pure || exit 1
+    mv "$HOME/.personal" "$HOME/old-link"
+    printf 'personal\n' > "$HOME/.personal"
+    printf 'updated\n' > "$remote/home/dot-shared"
+    git -C "$remote" commit -qam update || exit 1
+    (main --ref main --yes --langs zig) || exit 1
+    test "$(cat "$HOME/.shared")" = updated || exit 1
+    test "$(cat "$HOME/.personal")" = personal || exit 1
+    test "$(cat "$HOME/.prompt")" = pure || exit 1
+    test "$(cat "$HOME/.config/zsh/kaisian-prompt.zsh")" = KAISIAN_PROMPT_MULTILINE=true || exit 1
+    grep -q SauceCodePro "$HOME/.config/ghostty/kaisian.conf" || exit 1
+    test "$(cat "$HOME/.config/mise/conf.d/kaisian.toml")" = "$(printf '[tools]\npython = "latest"\nnode = "latest"\nzig = "latest"')" || exit 1
+    assert_not_exists "$HOME/.local/state/kaisian/backups" || exit 1
+    (main --ref main --yes --prompt prompt-default --font system) || exit 1
+    test "$(cat "$HOME/.prompt")" = default || exit 1
+    test "$(cat "$HOME/.personal")" = personal || exit 1
+    assert_not_exists "$HOME/.config/ghostty/kaisian.conf" || exit 1
+  )
 }
 
 prompt_preferences_cli_and_partial_update_case() {
@@ -7472,6 +7593,7 @@ run_case 'custom Homebrew formulae and casks resolve before Brewfile generation'
 run_case 'generated Brewfile, mise.toml, and font file content' generated_install_inputs_and_font_content_case
 run_case 'selected Homebrew taps, scoped trust, deduplication, and invalid declarations' brew_tap_selection_and_validation_case
 run_case 'brew bundle and mise install execution, --stow-only, and --dry-run' install_execution_and_flags_case
+run_case 'initial Homebrew confirmation is skipped only with --yes' homebrew_installer_confirmation_case
 run_case 'bootstrap fake brew records install git stow only for missing ones' bootstrap_fake_brew_records_missing_case
 run_case 'schema 2 features manifest parsing and validation failures' features_manifest_parsing_and_validation_failures_case
 run_case 'cli unknown features fail' cli_unknown_features_case
@@ -7482,10 +7604,58 @@ run_case 'feature notes printed in selected locale' feature_notes_locale_case
 run_case 'feature brewfile cask inclusion when feature selected' feature_brewfile_cask_inclusion_case
 run_case 'custom --langs validation, deduplication, and mise generation' custom_langs_and_validation_case
 run_case 'manifest preview shape violations fail' manifest_preview_shape_violations_case
+font_nerd_font_manifest_case() {
+  checkout="$ROOT/checkout_nerd_font"
+  mkdir -p "$checkout/home" "$checkout/prompt-default"
+
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+    test_home=$(make_home)
+    HOME="$test_home"
+    acquire_lock || exit 1
+    trap 'cleanup' EXIT
+
+    manifest_with_nerd_font() {
+      printf '{"schema":2,"groups":[{"name":"home","description":{"en":"Home","zh-TW":"Home"}},{"name":"prompt-default","kind":"prompt","description":{"en":"Prompt","zh-TW":"Prompt"}}],"profiles":{"default":["home","prompt-default"]},"fonts":[{"cask":"font-blex-mono-nerd-font","family":"BlexMono NFM",%s"description":{"en":"BlexMono","zh-TW":"BlexMono"}}]}\n' "$1" > "$SANDBOX/test_manifest.json"
+    }
+
+    # Windows consumes nerd_font separately; the shared planner still emits its
+    # established cask/family table for all platforms.
+    manifest_with_nerd_font '"nerd_font":"IBMPlexMono",'
+    plan_manifest "$SANDBOX/test_manifest.json" "$checkout" || exit 1
+    test "$(cat "$SANDBOX/fonts.tsv")" = "$(printf 'font-blex-mono-nerd-font\tBlexMono NFM')" || exit 1
+
+    manifest_with_nerd_font ''
+    plan_manifest "$SANDBOX/test_manifest.json" "$checkout" || exit 1
+    test "$(cat "$SANDBOX/fonts.tsv")" = "$(printf 'font-blex-mono-nerd-font\tBlexMono NFM')" || exit 1
+
+    for bad in '"../IBMPlexMono"' '"IBM Plex"' '""' '42' '["IBMPlexMono"]' '"IBMPlexMono\n"'; do
+      manifest_with_nerd_font "\"nerd_font\": $bad,"
+      if out=$(plan_manifest "$SANDBOX/test_manifest.json" "$checkout" 2>&1); then
+        printf 'nerd_font %s accepted\n' "$bad" >&2
+        exit 1
+      fi
+      assert_contains "$out" "'nerd_font'" || {
+        printf 'nerd_font %s failed for another reason: %s\n' "$bad" "$out" >&2
+        exit 1
+      }
+    done
+
+    cleanup
+    trap - EXIT
+    exit 0
+  ) || return 1
+  return 0
+}
+
 run_case 'cli --agents selection, trimming, deduplication, and validation' agents_selection_and_validation_case
 run_case '--agents --dry-run and --stow-only behavior' agents_dry_run_and_stow_only_case
+run_case 'only Codex gets non-interactive installation with --yes' agents_codex_noninteractive_case
 run_case '--agents downloader failure, partial download non-execution, and step abort' agents_failure_handling_and_partial_download_case
+run_case 'incremental update keeps active theme, local files, preferences and runtimes until explicitly changed' incremental_update_case
 run_case 'prompt preferences CLI flags, no-flag preservation, partial updates, --stow-only, --dry-run, and XDG_CONFIG_HOME' prompt_preferences_cli_and_partial_update_case
 run_case 'prompt preferences output path hazards and selected stow target collisions' prompt_preferences_output_path_hazards_case
+run_case 'optional Windows nerd_font metadata is validated by the common planner' font_nerd_font_manifest_case
 printf '%s passed; %s failed\n' "$PASS" "$FAIL"
 test "$FAIL" -eq 0

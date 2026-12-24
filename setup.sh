@@ -37,6 +37,7 @@ SELECTED_FEATURES=''
 SELECTED_MULTILINE=''
 SELECTED_SHOW_TIME=''
 STOW_ONLY=0
+UPDATING=0
 MISE_TOOLS=''
 RUN_TIMESTAMP=''
 MAPPING_FILE=''
@@ -44,6 +45,9 @@ CONFLICTS_FILE=''
 STOW_IGNORE_FILE=''
 BACKUP_ROOT=''
 CONFIRMED=0
+PLATFORM=''
+TMP_ROOT=''
+JQ_EXEC=''
 
 has_control_char() {
   LC_ALL=C
@@ -289,6 +293,44 @@ build_package_map() {
   return 0
 }
 
+# Infer the installed groups from Stow links, including installs predating
+# incremental updates. A checkout alone may be the result of a dry run.
+select_installed_groups() {
+  local typ pkg src target folded dst active='' conflicts='' selected=''
+  while IFS='	' read -r typ pkg src target folded; do
+    test "$typ" = file || continue
+    dst="$PHYSICAL_HOME/$target"
+    if test -L "$dst" && test "$dst" -ef "$CHECKOUT_DIR/$pkg/$src"; then
+      case " $active " in *" $pkg "*) ;; *) active="$active $pkg" ;; esac
+    elif test -e "$dst" || test -L "$dst"; then
+      conflicts="$conflicts $pkg"
+    fi
+  done < "$MAPPING_FILE"
+  test -n "$active" || return 0
+  UPDATING=1
+  case "$SELECTION_MODE" in
+    prompt)
+      # The planner already validated the theme. Don't add unrelated default
+      # groups to a custom installation just to switch the prompt.
+      printf '%s\n' "$SELECTION_VALUE" > "$SANDBOX/selected.txt" || die invalid_targets
+      ;;
+    none)
+      # Stow operates on whole packages. Existing links still follow the Git
+      # update; don't take back a file the user replaced with a personal copy.
+      for pkg in $active; do
+        case " $conflicts " in
+          *" $pkg "*) printf '%s\n' "$(message keep_local_group "$pkg")" >&2 ;;
+          *) selected="$selected $pkg" ;;
+        esac
+      done
+      : > "$SANDBOX/selected.txt" || die invalid_targets
+      for pkg in $selected; do
+        printf '%s\n' "$pkg" >> "$SANDBOX/selected.txt" || die invalid_targets
+      done
+      ;;
+  esac
+}
+
 validate_typed_tree() {
   test -f "$MAPPING_FILE" || return 1
   rows="$SANDBOX/typed-tree-$$"
@@ -314,7 +356,7 @@ validate_typed_tree() {
     test "$folded" = "$expected_folded" || { /bin/rm -f "$rows"; return 1; }
     # Only selected packages compete for a target: unselected groups (say, the
     # other prompt-* layouts) may map the same file without conflict.
-    if test -n "$selected_pkgs"; then
+    if test -n "$selected_pkgs" || test "$UPDATING" -eq 1; then
       case " $selected_pkgs " in
         *" $pkg "*) ;;
         *) continue ;;
@@ -334,7 +376,7 @@ validate_typed_tree() {
       return 1
     }
   done < "$MAPPING_FILE"
-  test -s "$rows"
+  test -s "$rows" || { test "$UPDATING" -eq 1 && test -z "$selected_pkgs"; }
   result=$?
   /bin/rm -f "$rows"
   return "$result"
@@ -376,11 +418,68 @@ nearest_existing() {
   printf '%s\n' "$p"
 }
 
+is_ubuntu_os_release() {
+  local osrelease_file=${1:-/etc/os-release} osrelease_line os_id=''
+  test -r "$osrelease_file" || return 1
+  while IFS= read -r osrelease_line || test -n "$osrelease_line"; do
+    case "$osrelease_line" in ID=*) os_id=${osrelease_line#ID=} ;; esac
+  done < "$osrelease_file"
+  case "$os_id" in ubuntu|\"ubuntu\"|\'ubuntu\') return 0 ;; *) return 1 ;; esac
+}
+
+# Sets PLATFORM to macos or ubuntu; any other system is unsupported.
+detect_platform() {
+  test -z "$PLATFORM" || return 0
+  os_name=$(/usr/bin/uname -s 2>/dev/null) || die unsupported_os
+  case "$os_name" in
+    Darwin)
+      PLATFORM='macos'
+      TMP_ROOT='/private/tmp'
+      ;;
+    Linux)
+      is_ubuntu_os_release /etc/os-release || die unsupported_os
+      PLATFORM='ubuntu'
+      TMP_ROOT='/tmp'
+      ;;
+    *) die unsupported_os ;;
+  esac
+}
+
+# Prints one file attribute without following symlinks. BSD and GNU stat spell
+# the formats differently; values are only compared within one platform.
+stat_field() {
+  sf_field=$1
+  sf_path=$2
+  if test "$PLATFORM" = 'ubuntu'; then
+    case "$sf_field" in
+      dev) sf_format='%d' ;;
+      ino) sf_format='%i' ;;
+      type) sf_format='%F' ;;
+      mode) sf_format='%f' ;;
+      uid) sf_format='%u' ;;
+      devino) sf_format='%d %i' ;;
+      *) return 2 ;;
+    esac
+    /usr/bin/stat -c "$sf_format" -- "$sf_path" 2>/dev/null
+  else
+    case "$sf_field" in
+      dev) sf_format='%d' ;;
+      ino) sf_format='%i' ;;
+      type) sf_format='%HT' ;;
+      mode) sf_format='%p' ;;
+      uid) sf_format='%u' ;;
+      devino) sf_format='%d %i' ;;
+      *) return 2 ;;
+    esac
+    /usr/bin/stat -f "$sf_format" "$sf_path" 2>/dev/null
+  fi
+}
+
 stat_dev() {
   if test "${KAISIAN_TESTING-0}" = '1' && test -n "${KAISIAN_STAT_EXEC-}"; then
     "$KAISIAN_STAT_EXEC" -f '%d' "$1" 2>/dev/null
   else
-    /usr/bin/stat -f '%d' "$1" 2>/dev/null
+    stat_field dev "$1"
   fi
 }
 
@@ -716,13 +815,13 @@ preflight_targets() {
     test "$dst_dev" = "$backup_dev" || return 1
 
     printf '%s\t%s\n' "$dst" "$backup" >> "$CONFLICTS_FILE" || return 1
-    dst_ino=$(/usr/bin/stat -f '%i' "$dst" 2>/dev/null) || return 1
+    dst_ino=$(stat_field ino "$dst") || return 1
     test -n "$dst_ino" || return 1
     has_control_char "$dst_ino" && return 1
-    dst_type=$(/usr/bin/stat -f '%HT' "$dst" 2>/dev/null) || return 1
+    dst_type=$(stat_field type "$dst") || return 1
     test -n "$dst_type" || return 1
     has_control_char "$dst_type" && return 1
-    dst_mode=$(/usr/bin/stat -f '%p' "$dst" 2>/dev/null) || return 1
+    dst_mode=$(stat_field mode "$dst") || return 1
     test -n "$dst_mode" || return 1
     has_control_char "$dst_mode" && return 1
     printf '%s\t%s\t%s\t%s\t%s\n' "$dst" "$dst_dev" "$dst_ino" "$dst_type" "$dst_mode" >> "$IDENTITIES_FILE" || return 1
@@ -761,6 +860,9 @@ preflight_targets() {
           return 1
         fi
 
+        if test -f "$dst" && test ! -L "$dst" && /usr/bin/cmp -s "$CHECKOUT_DIR/$c_from" "$dst"; then
+          continue
+        fi
         backup="$BACKUP_ROOT/files/$c_to"
 
         bk_ancestor_check="$backup"
@@ -780,13 +882,13 @@ preflight_targets() {
 
         if ! /usr/bin/grep -F -e "$(printf '%s\t' "$dst")" "$CONFLICTS_FILE" 2>/dev/null; then
           printf '%s\t%s\n' "$dst" "$backup" >> "$CONFLICTS_FILE" || return 1
-          dst_ino=$(/usr/bin/stat -f '%i' "$dst" 2>/dev/null) || return 1
+          dst_ino=$(stat_field ino "$dst") || return 1
           test -n "$dst_ino" || return 1
           has_control_char "$dst_ino" && return 1
-          dst_type=$(/usr/bin/stat -f '%HT' "$dst" 2>/dev/null) || return 1
+          dst_type=$(stat_field type "$dst") || return 1
           test -n "$dst_type" || return 1
           has_control_char "$dst_type" && return 1
-          dst_mode=$(/usr/bin/stat -f '%p' "$dst" 2>/dev/null) || return 1
+          dst_mode=$(stat_field mode "$dst") || return 1
           test -n "$dst_mode" || return 1
           has_control_char "$dst_mode" && return 1
           printf '%s\t%s\t%s\t%s\t%s\n' "$dst" "$dst_dev" "$dst_ino" "$dst_type" "$dst_mode" >> "$IDENTITIES_FILE" || return 1
@@ -931,13 +1033,13 @@ revalidate_conflict() {
       test -n "$cur_dev" || return 1
       test "$cur_dev" = "$row_dev" || return 1
 
-      cur_ino=$(/usr/bin/stat -f '%i' "$target_src" 2>/dev/null) || return 1
+      cur_ino=$(stat_field ino "$target_src") || return 1
       test "$cur_ino" = "$row_ino" || return 1
 
-      cur_type=$(/usr/bin/stat -f '%HT' "$target_src" 2>/dev/null) || return 1
+      cur_type=$(stat_field type "$target_src") || return 1
       test "$cur_type" = "$row_type" || return 1
 
-      cur_mode=$(/usr/bin/stat -f '%p' "$target_src" 2>/dev/null) || return 1
+      cur_mode=$(stat_field mode "$target_src") || return 1
       test "$cur_mode" = "$row_mode" || return 1
     fi
   done < "$IDENTITIES_FILE"
@@ -961,7 +1063,7 @@ record_backup_tree_identities() {
     test -d "$path" && test ! -L "$path" || return 1
     canon=$(canonicalize_path "$path") || return 1
     dev=$(stat_dev "$path") || return 1
-    ino=$(/usr/bin/stat -f '%i' "$path" 2>/dev/null) || return 1
+    ino=$(stat_field ino "$path") || return 1
     test -n "$canon" && test -n "$dev" && test -n "$ino" || return 1
     has_control_char "$path" && return 1
     has_control_char "$canon" && return 1
@@ -980,7 +1082,7 @@ verify_backup_tree_identities() {
     test -d "$path" && test ! -L "$path" || return 1
     current_canon=$(canonicalize_path "$path") || return 1
     current_dev=$(stat_dev "$path") || return 1
-    current_ino=$(/usr/bin/stat -f '%i' "$path" 2>/dev/null) || return 1
+    current_ino=$(stat_field ino "$path") || return 1
     test "$current_canon" = "$canon" || return 1
     test "$current_dev" = "$dev" || return 1
     test "$current_ino" = "$ino" || return 1
@@ -1202,7 +1304,7 @@ usage() {
   printf '%s\n' \
 'setup.sh [OPTIONS]
 
-Selection, exactly zero or one (none: the default profile from the manifest):
+Selection, exactly zero or one (none: keep linked groups, otherwise use the default profile):
   --prompt NAME
   --profile NAME
   --groups GROUPS
@@ -1210,7 +1312,7 @@ Selection, exactly zero or one (none: the default profile from the manifest):
   --all
 
 Customization (optional):
-  --font CASK
+  --font CASK|system
   --multiline true|false
   --show-time true|false
   --brew PKG[,PKG...]
@@ -1260,7 +1362,7 @@ message_en() {
   case "$key" in
     error_prefix) printf 'Error' ;;
     missing_tools) printf 'Missing required commands: %s' "${1-}" ;;
-    unsupported_os) printf 'Kaisian requires macOS (Darwin).' ;;
+    unsupported_os) printf 'Kaisian requires macOS or Ubuntu Linux.' ;;
     planner_failed) printf 'Could not run the manifest planner.' ;;
     no_tty) printf 'A controlling terminal is required.' ;;
     selection_conflict) printf 'Selection flags (--prompt, --profile, --groups, --interactive, --all) are mutually exclusive.' ;;
@@ -1339,6 +1441,7 @@ message_en() {
         group_preview_segment_invalid_bg) printf "Invalid manifest: group %s preview line %s segment %s 'bg' must be a string." "${2-}" "${3-}" "${4-}" ;;
         group_preview_segment_unknown_key) printf "Invalid manifest: unknown key in group %s preview line %s segment %s." "${2-}" "${3-}" "${4-}" ;;
         font_invalid_preview) printf "Invalid manifest: font %s 'preview' must be a string." "${2-}" ;;
+        font_invalid_nerd_font) printf "Invalid manifest: font %s 'nerd_font' must be an ASCII letters-and-digits Nerd Fonts asset name." "${2-}" ;;
         features_not_array) printf "Invalid manifest: 'features' must be an array." ;;
         feature_not_object) printf 'Invalid manifest: feature item %s must be an object.' "${2-}" ;;
         feature_missing_name) printf "Invalid manifest: feature %s missing 'name'." "${2-}" ;;
@@ -1416,7 +1519,7 @@ message_en() {
     brew_not_found) printf "Homebrew package '%s' was not found as a formula or cask." "${1-}" ;;
     brew_resolve_dry_run) printf "Would resolve Homebrew package type: %s" "${1-}" ;;
     invalid_lang) printf "Invalid language '%s'." "${1-}" ;;
-    invalid_agent) printf "Invalid agent '%s'. Supported: codex, claude, pi, omp." "${1-}" ;;
+    invalid_agent) printf "Invalid agent '%s'. Supported: codex, claude, pi, omp, agy." "${1-}" ;;
     invalid_feature) printf "Invalid feature '%s'. It is not declared in the manifest." "${1-}" ;;
     copy_failed) printf "Failed to copy feature file '%s' (%s)." "${1-}" "${2-}" ;;
     hotkey_failed) printf "Failed to configure symbolic hotkey '%s' (%s)." "${1-}" "${2-}" ;;
@@ -1431,6 +1534,16 @@ message_en() {
     bootstrap_brew_installing) printf 'Installing Homebrew...' ;;
     bootstrap_tools_installing) printf 'Installing missing tools: %s' "${1-}" ;;
     bootstrap_dry_run) printf 'Would bootstrap: %s' "${1-}" ;;
+    ubuntu_root_unsupported) printf 'Run kaisian as your regular Ubuntu user, not root.' ;;
+    ubuntu_font_unsupported) printf '%s' '--font is not supported on Ubuntu.' ;;
+    keep_local_group) printf "Keeping local files; skipping new links for group '%s'." "${1-}" ;;
+    mise_merge_failed) printf "Cannot safely add tools to %s. Keep a flat [tools] table in this file." "${1-}" ;;
+    ubuntu_cask_unsupported) printf "Homebrew cask '%s' is macOS-only and cannot be installed on Ubuntu." "${1-}" ;;
+    ubuntu_cask_skipped) printf "Skipping macOS-only cask '%s' on Ubuntu." "${1-}" ;;
+    ubuntu_feature_unsupported) printf "Feature '%s' is macOS-only and cannot be selected on Ubuntu." "${1-}" ;;
+    default_shell_dry_run) printf 'Would set the default login shell to %s' "${1-}" ;;
+    default_shell_changed) printf 'Default login shell set to %s; it takes effect in new Ubuntu sessions.' "${1-}" ;;
+    ubuntu_dry_run_needs_tools) printf 'Stopping the dry run here: previewing the dotfiles needs jq and system Node.js, installed by apt during a real run.' ;;
     *) return 64 ;;
   esac
 }
@@ -1441,7 +1554,7 @@ message_zh_tw() {
   case "$key" in
     error_prefix) printf '錯誤' ;;
     missing_tools) printf '缺少必要指令：%s' "${1-}" ;;
-    unsupported_os) printf 'Kaisian 僅支援 macOS (Darwin)。' ;;
+    unsupported_os) printf 'Kaisian 僅支援 macOS 或 Ubuntu Linux。' ;;
     planner_failed) printf '無法執行 manifest 選取程式。' ;;
     no_tty) printf '此操作需要可控制的終端機。' ;;
     selection_conflict) printf '選取選項（--prompt, --profile, --groups, --interactive, --all）不可同時使用。' ;;
@@ -1520,6 +1633,7 @@ message_zh_tw() {
         group_preview_segment_invalid_bg) printf '無效的 manifest：群組 %s preview 第 %s 行第 %s 個片段的「bg」必須是字串。' "${2-}" "${3-}" "${4-}" ;;
         group_preview_segment_unknown_key) printf '無效的 manifest：群組 %s preview 第 %s 行第 %s 個片段包含未知鍵值。' "${2-}" "${3-}" "${4-}" ;;
         font_invalid_preview) printf '無效的 manifest：字型 %s 的「preview」必須是字串。' "${2-}" ;;
+        font_invalid_nerd_font) printf '無效的 manifest：字型 %s 的「nerd_font」必須是只含英文字母與數字的 Nerd Fonts 檔名。' "${2-}" ;;
         features_not_array) printf '無效的 manifest：「features」必須是陣列。' ;;
         feature_not_object) printf '無效的 manifest：feature 項目 %s 必須是物件。' "${2-}" ;;
         feature_missing_name) printf '無效的 manifest：feature %s 缺少「name」。' "${2-}" ;;
@@ -1597,7 +1711,7 @@ message_zh_tw() {
     brew_not_found) printf '找不到 Homebrew formula 或 cask「%s」。' "${1-}" ;;
     brew_resolve_dry_run) printf '將會辨識 Homebrew 套件類型：%s' "${1-}" ;;
     invalid_lang) printf '無效的語言「%s」。' "${1-}" ;;
-    invalid_agent) printf '無效的 agent「%s」。僅支援：codex, claude, pi, omp。' "${1-}" ;;
+    invalid_agent) printf '無效的 agent「%s」。僅支援：codex, claude, pi, omp, agy。' "${1-}" ;;
     invalid_feature) printf '無效的 feature「%s」。未在 manifest 中宣告。' "${1-}" ;;
     copy_failed) printf '複製 feature 檔案失敗「%s」（%s）。' "${1-}" "${2-}" ;;
     hotkey_failed) printf '設定快捷鍵失敗「%s」（%s）。' "${1-}" "${2-}" ;;
@@ -1612,6 +1726,16 @@ message_zh_tw() {
     bootstrap_brew_installing) printf '正在安裝 Homebrew...' ;;
     bootstrap_tools_installing) printf '正在安裝缺少工具：%s' "${1-}" ;;
     bootstrap_dry_run) printf '將會引導安裝：%s' "${1-}" ;;
+    ubuntu_root_unsupported) printf '請以一般 Ubuntu 使用者執行 kaisian，不要使用 root。' ;;
+    ubuntu_font_unsupported) printf '%s' 'Ubuntu 不支援 --font。' ;;
+    keep_local_group) printf '保留個人檔案，略過群組「%s」的新連結。' "${1-}" ;;
+    mise_merge_failed) printf '無法安全地將工具加入 %s，請在此檔案使用單層 [tools] 表格。' "${1-}" ;;
+    ubuntu_cask_unsupported) printf 'Homebrew cask「%s」僅適用於 macOS，無法在 Ubuntu 安裝。' "${1-}" ;;
+    ubuntu_cask_skipped) printf '在 Ubuntu 略過僅適用於 macOS 的 cask「%s」。' "${1-}" ;;
+    ubuntu_feature_unsupported) printf '功能「%s」僅適用於 macOS，無法在 Ubuntu 選取。' "${1-}" ;;
+    default_shell_dry_run) printf '將會把預設登入 shell 設為 %s' "${1-}" ;;
+    default_shell_changed) printf '預設登入 shell 已設為 %s，新的 Ubuntu 工作階段才會生效。' "${1-}" ;;
+    ubuntu_dry_run_needs_tools) printf '預覽在此停止：預覽設定檔需要 jq 和系統的 Node.js，實際執行時會由 apt 安裝。' ;;
     *) return 64 ;;
   esac
 }
@@ -1984,6 +2108,7 @@ parse_args() {
 }
 
 validate_home() {
+  detect_platform
   raw_home=${HOME-}
   test -n "$raw_home" || die invalid_home '<empty>'
   case "$raw_home" in
@@ -1997,7 +2122,7 @@ validate_home() {
 
   test -r "$raw_home" && test -w "$raw_home" && test -x "$raw_home" || die invalid_home "$raw_home"
 
-  owner_uid=$(/usr/bin/stat -f '%u' "$raw_home" 2>/dev/null) || die invalid_home "$raw_home"
+  owner_uid=$(stat_field uid "$raw_home") || die invalid_home "$raw_home"
   curr_uid=$(/usr/bin/id -u 2>/dev/null) || die invalid_home "$raw_home"
   test "$owner_uid" = "$curr_uid" || die invalid_home "$raw_home"
 
@@ -2124,13 +2249,14 @@ on_signal() {
 }
 
 acquire_lock() {
+  detect_platform
   curr_uid=$(/usr/bin/id -u 2>/dev/null) || die lock_failed "$LOCK_DIR"
-  LOCK_DIR="/private/tmp/kaisian-$curr_uid.lock"
+  LOCK_DIR="$TMP_ROOT/kaisian-$curr_uid.lock"
 
-  test -d '/private/tmp' || die lock_failed "$LOCK_DIR"
-  tmp_owner=$(/usr/bin/stat -f '%u' '/private/tmp' 2>/dev/null) || die lock_failed "$LOCK_DIR"
+  test -d "$TMP_ROOT" || die lock_failed "$LOCK_DIR"
+  tmp_owner=$(stat_field uid "$TMP_ROOT") || die lock_failed "$LOCK_DIR"
   test "$tmp_owner" = '0' || die lock_failed "$LOCK_DIR"
-  test -k '/private/tmp' || die lock_failed "$LOCK_DIR"
+  test -k "$TMP_ROOT" || die lock_failed "$LOCK_DIR"
   check_path_overlap_with_lock "$CHECKOUT_DIR"
   check_path_overlap_with_lock "$STATE_ROOT"
   if prompt_prefs_requested; then
@@ -2145,7 +2271,7 @@ acquire_lock() {
     die lock_failed "$LOCK_DIR"
   fi
 
-  RECORDED_LOCK_DEV_INO=$(/usr/bin/stat -f '%d %i' "$LOCK_DIR" 2>/dev/null)
+  RECORDED_LOCK_DEV_INO=$(stat_field devino "$LOCK_DIR")
   if test -z "$RECORDED_LOCK_DEV_INO"; then
     /bin/rmdir "$LOCK_DIR" 2>/dev/null || true
     die lock_failed "$LOCK_DIR"
@@ -2160,7 +2286,7 @@ acquire_lock() {
 
   SANDBOX="$LOCK_DIR/sandbox"
   /bin/mkdir -m 0700 "$SANDBOX" 2>/dev/null || die lock_failed "$LOCK_DIR"
-  RECORDED_SANDBOX_DEV_INO=$(/usr/bin/stat -f '%d %i' "$SANDBOX" 2>/dev/null)
+  RECORDED_SANDBOX_DEV_INO=$(stat_field devino "$SANDBOX")
   if test -z "$RECORDED_SANDBOX_DEV_INO"; then
     /bin/rmdir "$SANDBOX" 2>/dev/null || true
     die lock_failed "$LOCK_DIR"
@@ -2185,13 +2311,13 @@ cleanup() {
   test -n "$LOCK_DIR" || return 0
   test -n "$RECORDED_LOCK_DEV_INO" || return 0
 
-  curr_lock_dev_ino=$(/usr/bin/stat -f '%d %i' "$LOCK_DIR" 2>/dev/null || true)
+  curr_lock_dev_ino=$(stat_field devino "$LOCK_DIR" || true)
   if test "$curr_lock_dev_ino" != "$RECORDED_LOCK_DEV_INO"; then
     return 0
   fi
 
   if test -n "$SANDBOX" && test -n "$RECORDED_SANDBOX_DEV_INO"; then
-    curr_sb_dev_ino=$(/usr/bin/stat -f '%d %i' "$SANDBOX" 2>/dev/null || true)
+    curr_sb_dev_ino=$(stat_field devino "$SANDBOX" || true)
     if test "$curr_sb_dev_ino" = "$RECORDED_SANDBOX_DEV_INO"; then
       case "$SANDBOX" in
         "$LOCK_DIR"/*)
@@ -2367,6 +2493,14 @@ get_tool_exec() {
         return 1
       fi
       ;;
+    jq)
+      if test -n "${KAISIAN_JQ_EXEC-}"; then
+        printf '%s\n' "$KAISIAN_JQ_EXEC"
+        return 0
+      elif test "${KAISIAN_JQ_EXEC+x}" = 'x'; then
+        return 1
+      fi
+      ;;
     brew)
       if test -n "${KAISIAN_BREW_EXEC-}"; then
         printf '%s\n' "$KAISIAN_BREW_EXEC"
@@ -2396,6 +2530,9 @@ get_tool_exec() {
       elif test -f '/usr/local/bin/brew' && test -x '/usr/local/bin/brew'; then
         printf '/usr/local/bin/brew\n'
         return 0
+      elif test -f '/home/linuxbrew/.linuxbrew/bin/brew' && test -x '/home/linuxbrew/.linuxbrew/bin/brew'; then
+        printf '/home/linuxbrew/.linuxbrew/bin/brew\n'
+        return 0
       fi
       ;;
     git|stow|mise)
@@ -2413,6 +2550,19 @@ get_tool_exec() {
   return 1
 }
 
+install_homebrew() {
+  if test "$ASSUME_YES" -eq 1; then
+    local -x NONINTERACTIVE=1
+  fi
+  if test -n "${KAISIAN_BREW_INSTALLER-}"; then
+    eval "$KAISIAN_BREW_INSTALLER"
+  else
+    local installer
+    installer=$(/usr/bin/curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh) || return 1
+    /bin/bash -c "$installer"
+  fi
+}
+
 bootstrap_prerequisites() {
   # 1. Discover or bootstrap Homebrew
   BREW_EXEC=$(get_tool_exec brew) || true
@@ -2421,21 +2571,27 @@ bootstrap_prerequisites() {
       msg=$(message bootstrap_dry_run "Homebrew" 2>/dev/null) || msg="Would bootstrap: Homebrew"
       printf '%s\n' "$msg"
     else
-      if test -n "${KAISIAN_BREW_INSTALLER-}"; then
-        eval "$KAISIAN_BREW_INSTALLER" || die bootstrap_failed 'Homebrew installation failed'
-      else
-        /bin/bash -c "$(/usr/bin/curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || die bootstrap_failed 'Homebrew installation failed'
-      fi
-      if test -d '/opt/homebrew/bin'; then
-        PATH="/opt/homebrew/bin:$PATH"
-        export PATH
-      fi
-      if test -d '/usr/local/bin'; then
-        PATH="/usr/local/bin:$PATH"
-        export PATH
-      fi
+      install_homebrew || die bootstrap_failed 'Homebrew installation failed'
+      for brew_prefix_bin in '/opt/homebrew/bin' '/usr/local/bin' '/home/linuxbrew/.linuxbrew/bin'; do
+        if test -d "$brew_prefix_bin"; then
+          PATH="$brew_prefix_bin:$PATH"
+          export PATH
+        fi
+      done
       BREW_EXEC=$(get_tool_exec brew) || die bootstrap_failed 'Homebrew executable not found after installation'
     fi
+  fi
+
+  # Homebrew on Linux is usually off PATH until the user's shell runs
+  # brew shellenv; tools it installs (stow, mise) must still be discoverable.
+  if test "$PLATFORM" = 'ubuntu' && test -n "$BREW_EXEC" && test -z "${KAISIAN_BREW_EXEC-}"; then
+    case ":$PATH:" in
+      *":${BREW_EXEC%/*}:"*) ;;
+      *)
+        PATH="${BREW_EXEC%/*}:$PATH"
+        export PATH
+        ;;
+    esac
   fi
 
   # 2. Discover git and stow
@@ -2473,11 +2629,71 @@ bootstrap_prerequisites() {
   fi
 }
 
-require_prerequisites() {
-  os_name=$(/usr/bin/uname -s 2>/dev/null) || die unsupported_os
-  test "$os_name" = 'Darwin' || die unsupported_os
+# Use the distro's Node for the shared planner, independently of mise selections.
+readonly UBUNTU_APT_PACKAGES='build-essential procps curl file git nodejs jq zsh'
 
-  PLUTIL_EXEC=$(get_tool_exec plutil) || die missing_tools 'plutil'
+bootstrap_ubuntu_packages() {
+  dpkg_query_bin=${KAISIAN_DPKG_QUERY_EXEC:-/usr/bin/dpkg-query}
+  missing_apt=''
+  for apt_pkg in $UBUNTU_APT_PACKAGES; do
+    apt_status=$("$dpkg_query_bin" -W -f='${db:Status-Status}' "$apt_pkg" 2>/dev/null || true)
+    test "$apt_status" = 'installed' || missing_apt="$missing_apt $apt_pkg"
+  done
+  missing_apt=${missing_apt# }
+  test -n "$missing_apt" || return 0
+
+  if test "$DRY_RUN" -eq 1; then
+    msg=$(message bootstrap_dry_run "sudo apt-get install -y $missing_apt" 2>/dev/null) || msg="Would bootstrap: sudo apt-get install -y $missing_apt"
+    printf '%s\n' "$msg"
+    return 0
+  fi
+  msg=$(message bootstrap_tools_installing "$missing_apt" 2>/dev/null) || msg="Installing missing tools: $missing_apt"
+  printf '%s\n' "$msg"
+  sudo_bin=${KAISIAN_SUDO_EXEC:-/usr/bin/sudo}
+  "$sudo_bin" /usr/bin/apt-get update || die bootstrap_failed 'apt-get update failed'
+  # shellcheck disable=SC2086
+  "$sudo_bin" /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y $missing_apt || die bootstrap_failed "apt-get install $missing_apt failed"
+}
+
+# Ubuntu only: zsh becomes the login shell so new sessions load the stowed zsh
+# files. macOS already defaults to zsh and is left alone.
+set_default_shell() {
+  test "$PLATFORM" = 'ubuntu' || return 0
+  test "$UPDATING" -eq 0 || return 0
+  zsh_path='/usr/bin/zsh'
+  user_name=$(/usr/bin/id -un 2>/dev/null) || die bootstrap_failed 'cannot determine the current user'
+  current_shell=$(/usr/bin/getent passwd "$user_name" 2>/dev/null) || current_shell=''
+  current_shell=${current_shell##*:}
+  test "$current_shell" != "$zsh_path" || return 0
+
+  if test "$DRY_RUN" -eq 1; then
+    msg=$(message default_shell_dry_run "$zsh_path" 2>/dev/null) || msg="Would set the default login shell to $zsh_path"
+    printf '%s\n' "$msg"
+    return 0
+  fi
+  sudo_bin=${KAISIAN_SUDO_EXEC:-/usr/bin/sudo}
+  "$sudo_bin" /usr/bin/chsh -s "$zsh_path" "$user_name" || die bootstrap_failed "chsh -s $zsh_path failed"
+  msg=$(message default_shell_changed "$zsh_path" 2>/dev/null) || msg="Default login shell set to $zsh_path"
+  printf '%s\n' "$msg"
+}
+
+require_prerequisites() {
+  detect_platform
+  if test "$PLATFORM" = 'ubuntu'; then
+    curr_uid=$(/usr/bin/id -u 2>/dev/null) || die ubuntu_root_unsupported
+    test "$curr_uid" != '0' || die ubuntu_root_unsupported
+    test -z "$SELECTED_FONT" || die ubuntu_font_unsupported
+    bootstrap_ubuntu_packages
+    if ! JQ_EXEC=$(get_tool_exec jq) || ! test -x /usr/bin/node; then
+      test "$DRY_RUN" -eq 1 || die missing_tools 'jq /usr/bin/node'
+      bootstrap_prerequisites
+      msg=$(message ubuntu_dry_run_needs_tools)
+      printf '%s\n' "$msg"
+      exit 0
+    fi
+  else
+    PLUTIL_EXEC=$(get_tool_exec plutil) || die missing_tools 'plutil'
+  fi
 
   bootstrap_prerequisites
 
@@ -3083,7 +3299,10 @@ EOF
   if run_git -C "$chk_dir" cat-file -e "${commit_sha}:.kaisian.json" 2>/dev/null; then
     manifest_file="$SANDBOX/manifest-spec-$$"
     run_git -C "$chk_dir" cat-file blob "${commit_sha}:.kaisian.json" > "$manifest_file" 2>/dev/null || true
-    if test -f "$manifest_file"; then
+    if test "$PLATFORM" = 'ubuntu'; then
+      manifest_groups=$("$JQ_EXEC" -er '" " + ([.groups[].name] | join(" ")) + " "' "$manifest_file") ||
+        die invalid_submodule 'cannot read manifest groups before checking submodule paths'
+    elif test -f "$manifest_file"; then
       if test "${KAISIAN_TESTING-0}" = '1'; then
         plutil_bin="${KAISIAN_PLUTIL_EXEC:-${PLUTIL_EXEC:-/usr/bin/plutil}}"
       else
@@ -3100,8 +3319,8 @@ EOF
           g_idx=$((g_idx + 1))
         done
       fi
-      /bin/rm -f "$manifest_file" 2>/dev/null || true
     fi
+    /bin/rm -f "$manifest_file" 2>/dev/null || true
   fi
 
   subm_names=''
@@ -3445,7 +3664,7 @@ is_valid_lang() {
 
 is_valid_agent() {
   case "${1-}" in
-    codex|claude|pi|omp) return 0 ;;
+    codex|claude|pi|omp|agy) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -3456,6 +3675,9 @@ agent_install_spec() {
       AGENT_URL='https://chatgpt.com/codex/install.sh'
       AGENT_SHELL='/bin/sh'
       AGENT_CMD='curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+      if test "$ASSUME_YES" -eq 1; then
+        AGENT_CMD='curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh'
+      fi
       ;;
     claude)
       AGENT_URL='https://claude.ai/install.sh'
@@ -3471,6 +3693,11 @@ agent_install_spec() {
       AGENT_URL='https://omp.sh/install'
       AGENT_SHELL='/bin/sh'
       AGENT_CMD='curl -fsSL https://omp.sh/install | sh'
+      ;;
+    agy)
+      AGENT_URL='https://antigravity.google/cli/install.sh'
+      AGENT_SHELL='/bin/bash'
+      AGENT_CMD='curl -fsSL https://antigravity.google/cli/install.sh | bash'
       ;;
     *)
       return 1
@@ -3524,7 +3751,11 @@ plan_manifest() {
 }
 
 run_manifest_planner() {
-  /usr/bin/osascript -l JavaScript - "$@" <<'KAISIAN_PLANNER_JS'
+  local -a runtime=(/usr/bin/osascript -l JavaScript)
+  if test "$PLATFORM" = 'ubuntu'; then
+    runtime=(/usr/bin/env -u NODE_OPTIONS -u NODE_PATH /usr/bin/node --input-type=commonjs)
+  fi
+  "${runtime[@]}" - "$@" <<'KAISIAN_PLANNER_JS'
 // BEGIN generated planner
 // Validate the checkout's JSON before its values cross into shell/TSV consumers.
 function parseManifest(text, isPackageDirectory, tables, isCheckoutFile) {
@@ -3677,14 +3908,18 @@ function parseManifest(text, isPackageDirectory, tables, isCheckoutFile) {
       const cask = token(required(font, 'cask', 'font_missing_cask', i), 'font_invalid_cask', i);
       unique(fontCasks, cask, 'font_duplicate_cask');
       if (has(font, 'preview') && typeof font.preview !== 'string') invalid('font_invalid_preview', i);
+      if (has(font, 'nerd_font') &&
+          (typeof font.nerd_font !== 'string' || !font.nerd_font.length ||
+           /[^A-Za-z0-9]/.test(font.nerd_font))) {
+        invalid('font_invalid_nerd_font', i);
+      }
       const family = required(font, 'family', 'font_missing_family', i);
       fieldText(family, 'font_empty_family', 'font_control_char', i);
       localized(required(font, 'description', 'font_missing_description', i), 'description', i);
-      keys(font, ['cask', 'family', 'description', 'preview'], 'font_unknown_key', i);
+      keys(font, ['cask', 'family', 'description', 'preview', 'nerd_font'], 'font_unknown_key', i);
       tables['fonts.tsv'].push([cask, family]);
     });
   }
-
   const brewNames = new Set();
   if (has(manifest, 'brew')) {
     array(manifest.brew, 'brew_not_array').forEach((item, i) => {
@@ -3891,82 +4126,168 @@ function fail(key, ...args) {
   throw new PlanError(key, args);
 }
 
-function run(argv) {
-  ObjC.import('Foundation');
-  const [manifestPath, checkout, sandbox, mode, value, language, tty, fzf] = argv;
-  const files = $.NSFileManager.defaultManager;
-  const canceled = {};
-
-  function readText(path) {
-    const text = $.NSString.stringWithContentsOfFileEncodingError($(path), $.NSUTF8StringEncoding, null);
-    return ObjC.unwrap(text);
-  }
-
-  function writeText(name, text) {
-    if (!$(text).writeToFileAtomicallyEncodingError($(sandbox + '/' + name), true, $.NSUTF8StringEncoding, null)) {
-      throw new Error('Could not write ' + name);
-    }
-  }
-
-  function isPackageDirectory(name) {
-    // Inspect the last path component itself, not the target of a symbolic link.
-    const attrs = files.attributesOfItemAtPathError($(checkout + '/' + name), null);
-    return !attrs.isNil() && ObjC.unwrap(attrs.objectForKey($.NSFileType)) === ObjC.unwrap($.NSFileTypeDirectory);
-  }
-
-  function isCheckoutFile(path) {
-    const resolved = $(checkout + '/' + path).stringByResolvingSymlinksInPath;
-    const attrs = files.attributesOfItemAtPathError(resolved, null);
-    return !attrs.isNil() && ObjC.unwrap(attrs.objectForKey($.NSFileType)) === ObjC.unwrap($.NSFileTypeRegular);
-  }
-
+function runPlanner(argv, io, canceled) {
+  const [manifestPath, checkout, , mode, value, language, tty] = argv;
   function choose(candidates) {
     if (tty !== '1') fail('no_tty');
-    writeText('fzf_candidates.txt', candidates.join('\n') + '\n');
-    writeText('fzf_output.txt', '');
-    const input = $.NSFileHandle.fileHandleForReadingAtPath($(sandbox + '/fzf_candidates.txt'));
-    const output = $.NSFileHandle.fileHandleForWritingAtPath($(sandbox + '/fzf_output.txt'));
-    const task = $.NSTask.alloc.init;
-    task.launchPath = $(fzf);
-    task.arguments = $(['--multi', '--with-nth=1,2']);
-    task.standardInput = input;
-    task.standardOutput = output;
-    try {
-      if (!task.launchAndReturnError(null)) fail('fzf_failed', 127);
-      task.waitUntilExit;
-    } finally {
-      input.closeFile;
-      output.closeFile;
-    }
-    if (task.terminationStatus === 130) throw canceled;
-    if (task.terminationStatus !== 0) fail('fzf_failed', task.terminationStatus);
-    const text = readText(sandbox + '/fzf_output.txt');
-    if (typeof text !== 'string') fail('fzf_failed', 'invalid output');
-    if (text === '') return [];
-    const lines = text.split('\n');
-    if (lines[lines.length - 1] === '') lines.pop();
-    return lines;
+    return io.choose(candidates);
   }
-
   try {
     const tables = Object.create(null);
-    const text = readText(manifestPath);
+    const text = io.readText(manifestPath);
     if (typeof text !== 'string') fail('invalid_manifest', 'malformed_syntax');
-    const manifest = parseManifest(text, isPackageDirectory, tables, isCheckoutFile);
+    const manifest = parseManifest(text, io.isPackageDirectory, tables, io.isCheckoutFile);
     const {selected, unselected} = resolveSelection(manifest, mode, value, language, choose);
     for (const name of Object.keys(tables)) {
-      writeText(name, tables[name].map(row => row.join('\t') + '\n').join(''));
+      io.writeText(name, tables[name].map(row => row.join('\t') + '\n').join(''));
     }
-    writeText('selected.txt', selected.length ? selected.join('\n') + '\n' : '');
-    writeText('unselected.txt', unselected.length ? unselected.join('\n') + '\n' : '');
+    io.writeText('selected.txt', selected.length ? selected.join('\n') + '\n' : '');
+    io.writeText('unselected.txt', unselected.length ? unselected.join('\n') + '\n' : '');
     return 'ok';
   } catch (error) {
     if (error === canceled) return 'cancel';
     if (!(error instanceof PlanError)) throw error;
     // NUL-delimited arguments are read as data by Bash, never as shell code.
-    writeText('plan.error', error.fields.map(field => String(field).replace(/\0/g, '\\0') + '\0').join(''));
+    io.writeText('plan.error', error.fields.map(field => String(field).replace(/\0/g, '\\0') + '\0').join(''));
     return 'error';
   }
+}
+
+function run(argv) {
+  ObjC.import('Foundation');
+  const [manifestPath, checkout, sandbox, , , , , fzf] = argv;
+  const files = $.NSFileManager.defaultManager;
+  const canceled = {};
+  const io = {
+    readText(path) {
+      const text = $.NSString.stringWithContentsOfFileEncodingError($(path), $.NSUTF8StringEncoding, null);
+      return ObjC.unwrap(text);
+    },
+    writeText(name, text) {
+      if (!$(text).writeToFileAtomicallyEncodingError($(sandbox + '/' + name), true, $.NSUTF8StringEncoding, null)) {
+        throw new Error('Could not write ' + name);
+      }
+    },
+    isPackageDirectory(name) {
+      // Inspect the last path component itself, not the target of a symbolic link.
+      const attrs = files.attributesOfItemAtPathError($(checkout + '/' + name), null);
+      return !attrs.isNil() && ObjC.unwrap(attrs.objectForKey($.NSFileType)) === ObjC.unwrap($.NSFileTypeDirectory);
+    },
+    isCheckoutFile(path) {
+      const resolved = $(checkout + '/' + path).stringByResolvingSymlinksInPath;
+      const attrs = files.attributesOfItemAtPathError(resolved, null);
+      return !attrs.isNil() && ObjC.unwrap(attrs.objectForKey($.NSFileType)) === ObjC.unwrap($.NSFileTypeRegular);
+    },
+    choose(candidates) {
+      this.writeText('fzf_candidates.txt', candidates.join('\n') + '\n');
+      this.writeText('fzf_output.txt', '');
+      const input = $.NSFileHandle.fileHandleForReadingAtPath($(sandbox + '/fzf_candidates.txt'));
+      const output = $.NSFileHandle.fileHandleForWritingAtPath($(sandbox + '/fzf_output.txt'));
+      const task = $.NSTask.alloc.init;
+      task.launchPath = $(fzf);
+      task.arguments = $(['--multi', '--with-nth=1,2']);
+      task.standardInput = input;
+      task.standardOutput = output;
+      try {
+        if (!task.launchAndReturnError(null)) fail('fzf_failed', 127);
+        task.waitUntilExit;
+      } finally {
+        input.closeFile;
+        output.closeFile;
+      }
+      if (task.terminationStatus === 130) throw canceled;
+      if (task.terminationStatus !== 0) fail('fzf_failed', task.terminationStatus);
+      const text = this.readText(sandbox + '/fzf_output.txt');
+      if (typeof text !== 'string') fail('fzf_failed', 'invalid output');
+      if (text === '') return [];
+      const lines = text.split('\n');
+      if (lines[lines.length - 1] === '') lines.pop();
+      return lines;
+    }
+  };
+  return runPlanner(argv, io, canceled);
+}
+// Ubuntu adapter. The shared planner is embedded before this file.
+function runNode(argv) {
+  const fs = require('fs');
+  const path = require('path');
+  const childProcess = require('child_process');
+  const [manifestPath, checkout, sandbox, , , , tty, fzf] = argv;
+  const canceled = {};
+
+  function readText(filename) {
+    try {
+      return fs.readFileSync(filename, 'utf8');
+    } catch (error) {
+      fail('invalid_manifest', 'file_not_found', filename);
+    }
+  }
+  function writeText(name, text) {
+    fs.writeFileSync(path.join(sandbox, name), text, 'utf8');
+  }
+
+  const io = {
+    readText,
+    writeText,
+    isPackageDirectory(name) {
+      try {
+        return fs.lstatSync(path.join(checkout, name)).isDirectory();
+      } catch (error) {
+        return false;
+      }
+    },
+    isCheckoutFile(name) {
+      try {
+        return fs.statSync(path.join(checkout, name)).isFile();
+      } catch (error) {
+        return false;
+      }
+    },
+    choose(candidates) {
+      const inputPath = path.join(sandbox, 'fzf_candidates.txt');
+      const outputPath = path.join(sandbox, 'fzf_output.txt');
+      writeText('fzf_candidates.txt', candidates.join('\n') + '\n');
+      writeText('fzf_output.txt', '');
+
+      let input;
+      let output;
+      const onInterrupt = () => {};
+      process.on('SIGINT', onInterrupt);
+      try {
+        input = fs.openSync(inputPath, 'r');
+        output = fs.openSync(outputPath, 'w');
+        const result = childProcess.spawnSync(fzf, ['--multi', '--with-nth=1,2'], {
+          stdio: [input, output, 'inherit']
+        });
+        if (result.error) fail('fzf_failed', 127);
+        if (result.status === 130 || result.signal === 'SIGINT') throw canceled;
+        if (result.status !== 0) fail('fzf_failed', result.status === null ? 127 : result.status);
+      } finally {
+        process.removeListener('SIGINT', onInterrupt);
+        if (input !== undefined) fs.closeSync(input);
+        if (output !== undefined) fs.closeSync(output);
+      }
+
+      let text;
+      try {
+        text = fs.readFileSync(outputPath, 'utf8');
+      } catch (error) {
+        fail('fzf_failed', 'invalid output');
+      }
+      if (typeof text !== 'string') fail('fzf_failed', 'invalid output');
+      if (text === '') return [];
+      const lines = text.split('\n');
+      if (lines[lines.length - 1] === '') lines.pop();
+      return lines;
+    }
+  };
+
+  return runPlanner(argv, io, canceled);
+}
+
+// `node --input-type=commonjs - < eight planner arguments` reads this bundle from stdin.
+if (typeof process !== 'undefined' && process.argv[1] === '-') {
+  process.stdout.write(runNode(process.argv.slice(2)));
 }
 // END generated planner
 KAISIAN_PLANNER_JS
@@ -3988,6 +4309,15 @@ resolve_custom_brew() {
     /bin/rm -f "$rb_json" 2>/dev/null || true
     die brew_not_found "$rb_name"
   fi
+  if test "$PLATFORM" = 'ubuntu'; then
+    rb_kind=$("$JQ_EXEC" -er '
+      select((.formulae | type) == "array" and (.casks | type) == "array") |
+      if (.formulae | length) == 1 and (.casks | length) == 0 then "formula"
+      elif (.formulae | length) == 0 and (.casks | length) == 1 then "cask" else empty end
+    ' "$rb_json") || die brew_not_found "$rb_name"
+    test "$rb_kind" = formula || die ubuntu_cask_unsupported "$rb_name"
+    return
+  fi
   rb_plutil="${PLUTIL_EXEC:-/usr/bin/plutil}"
   rb_formula_count=$("$rb_plutil" -extract formulae raw "$rb_json" 2>/dev/null || true)
   rb_cask_count=$("$rb_plutil" -extract casks raw "$rb_json" 2>/dev/null || true)
@@ -4001,7 +4331,7 @@ resolve_custom_brew() {
 }
 
 validate_custom_selections() {
-  if test -n "$SELECTED_FONT"; then
+  if test -n "$SELECTED_FONT" && test "$SELECTED_FONT" != system; then
     found_font=0
     if test -f "$SANDBOX/fonts.tsv"; then
       while IFS='	' read -r fcask ffamily || test -n "$fcask"; do
@@ -4043,6 +4373,7 @@ validate_custom_selections() {
             while IFS='	' read -r bname bcask || test -n "$bname"; do
               if test "$bname" = "$trimmed"; then
                 found_brew=1
+                test "$PLATFORM" != 'ubuntu' || test "$bcask" != '1' || die ubuntu_cask_unsupported "$trimmed"
                 break
               fi
             done < "$SANDBOX/brew.tsv"
@@ -4081,6 +4412,7 @@ validate_custom_selections() {
         while IFS='	' read -r fname fmacos fden fdzh || test -n "$fname"; do
           if test "$fname" = "$trimmed"; then
             found_feature=1
+            test "$PLATFORM" != 'ubuntu' || test "$fmacos" != '1' || die ubuntu_feature_unsupported "$trimmed"
             break
           fi
         done < "$SANDBOX/features.tsv"
@@ -4122,6 +4454,18 @@ stow_selected_packages() {
 
 write_font_override() {
   test -n "$SELECTED_FONT" || return 0
+  local ghostty_dir="$PHYSICAL_HOME/.config/ghostty"
+  local font_conf="$ghostty_dir/kaisian.conf"
+  physical_parent_safe "$font_conf" || die invalid_targets "$font_conf"
+  if test "$SELECTED_FONT" = system; then
+    test -e "$font_conf" || test -L "$font_conf" || return 0
+    if test "$DRY_RUN" -eq 1; then
+      printf 'Would remove font override %s\n' "$font_conf"
+    else
+      /bin/rm -f -- "$font_conf" || die invalid_targets "$font_conf"
+    fi
+    return 0
+  fi
 
   font_family=''
   if test -f "$SANDBOX/fonts.tsv"; then
@@ -4139,10 +4483,8 @@ write_font_override() {
     return 0
   fi
 
-  ghostty_dir="$PHYSICAL_HOME/.config/ghostty"
   /bin/mkdir -p "$ghostty_dir" 2>/dev/null || die invalid_targets "failed to create $ghostty_dir"
-  font_conf="$ghostty_dir/kaisian.conf"
-  /bin/rm -f "$font_conf" 2>/dev/null || true
+  /bin/rm -f "$font_conf" || die invalid_targets "$font_conf"
   # Ghostty loads config-file includes after the main file and appends font-family
   # as a fallback; an empty value resets the list so the chosen font becomes primary.
   ( umask 022 && printf 'font-family = ""\nfont-family = "%s"\n' "$font_family" > "$font_conf" ) || die invalid_targets "failed to write $font_conf"
@@ -4300,7 +4642,9 @@ apply_feature_copies() {
         if test -L "$dst_file"; then
           /bin/rm -f "$dst_file" 2>/dev/null || true
         fi
-        /bin/cp -f "$src_file" "$dst_file" 2>/dev/null || die copy_failed "$fc_to" "failed to copy file"
+        if ! /usr/bin/cmp -s "$src_file" "$dst_file"; then
+          /bin/cp -f "$src_file" "$dst_file" 2>/dev/null || die copy_failed "$fc_to" "failed to copy file"
+        fi
         test -f "$dst_file" && test ! -L "$dst_file" || die copy_failed "$fc_to" "destination is not a regular file"
         case "$fc_to" in
           .config/karabiner/*|.config/karabiner)
@@ -4316,6 +4660,8 @@ apply_feature_copies() {
 }
 
 apply_feature_hotkeys() {
+  # Symbolic hotkeys are a macOS preference domain; Ubuntu has nothing to apply.
+  test "$PLATFORM" != 'ubuntu' || return 0
   test -f "$SANDBOX/selected_features.txt" || return 0
   test -f "$SANDBOX/feature_hotkeys.tsv" || return 0
   test -s "$SANDBOX/selected_features.txt" || return 0
@@ -4430,7 +4776,7 @@ generate_install_inputs() {
   : > "$brewfile_path"
   seen_emitted_brew=''
   # Font cask if selected
-  if test -n "$SELECTED_FONT"; then
+  if test -n "$SELECTED_FONT" && test "$SELECTED_FONT" != system; then
     printf 'cask "%s"\n' "$SELECTED_FONT" >> "$brewfile_path"
     seen_emitted_brew="$SELECTED_FONT"
   fi
@@ -4476,6 +4822,11 @@ generate_install_inputs() {
       test -n "$sel_grp" || continue
       while IFS='	' read -r dep_grp dep_pkg || test -n "$dep_grp"; do
         if test "$dep_grp" = "$sel_grp" && test -n "$dep_pkg"; then
+          # Filter before collecting taps: a skipped cask must not grant trust.
+          if test "$PLATFORM" = ubuntu && /usr/bin/grep -Fxq -e "$(printf '%s\t1' "$dep_pkg")" "$SANDBOX/brew.tsv"; then
+            printf '%s\n' "$(message ubuntu_cask_skipped "$dep_pkg")"
+            continue
+          fi
           case " $all_brew_items " in
             *" $dep_pkg "*) ;;
             *)
@@ -4567,7 +4918,10 @@ generate_install_inputs() {
             *" $fpkg "*) ;;
             *)
               seen_emitted_brew="$seen_emitted_brew $fpkg"
-              if test "$fcask" = '1'; then
+              if test "$fcask" = '1' && test "$PLATFORM" = 'ubuntu'; then
+                msg=$(message ubuntu_cask_skipped "$fpkg" 2>/dev/null) || msg="Skipping macOS-only cask '$fpkg' on Ubuntu."
+                printf '%s\n' "$msg"
+              elif test "$fcask" = '1'; then
                 printf 'cask "%s"\n' "$fpkg" >> "$brewfile_path"
               else
                 printf 'brew "%s"\n' "$fpkg" >> "$brewfile_path"
@@ -4620,7 +4974,10 @@ generate_install_inputs() {
             *" $trimmed "*) ;;
             *)
               seen_mise_tools="$seen_mise_tools $trimmed"
-              printf '%s = "latest"\n' "$trimmed" >> "$mise_config_path"
+              case "$trimmed" in
+                *[!a-z0-9_-]*) printf '"%s" = "latest"\n' "$trimmed" ;;
+                *) printf '%s = "latest"\n' "$trimmed" ;;
+              esac >> "$mise_config_path"
               ;;
           esac
         fi
@@ -4647,6 +5004,42 @@ install_packages() {
   "$BREW_EXEC" bundle --file="$brewfile_path" || die brew_bundle_failed "$?"
 }
 
+# Merge only the flat [tools] format kaisian generates. Keep user pins and
+# comments verbatim; never guess at nested tables or multiline TOML values.
+merge_mise_tools() {
+  local conf=$1 additions=$2 tmp new
+  test ! -L "$conf" || die invalid_targets "$conf"
+  if test -e "$conf"; then
+    test -f "$conf" && test -r "$conf" || die invalid_targets "$conf"
+  fi
+  if test -s "$conf"; then
+    new=$(LC_ALL=C /usr/bin/awk '
+      NR == FNR {
+        if (/^[[:space:]]*(#|$)/) next
+        if (/^[[:space:]]*\[tools\][[:space:]]*(#.*)?$/ && !tools) { tools = 1; next }
+        if (!tools || !/^[[:space:]]*([a-zA-Z0-9_-]+|"[a-zA-Z0-9_.@+-]+"|\047[a-zA-Z0-9_.@+-]+\047)[[:space:]]*=[[:space:]]*("[^"]*"|\047[^\047]*\047)[[:space:]]*(#.*)?$/) exit 1
+        key = $0
+        sub(/=.*/, "", key)
+        gsub(/[[:space:]"\047]/, "", key)
+        seen[key] = 1
+        next
+      }
+      FNR == 1 { if (!tools) print; next }
+      { key = $1; gsub(/"/, "", key); if (!(key in seen)) print }
+    ' "$conf" "$additions") || die mise_merge_failed "$conf"
+    test -n "$new" || return 0
+  fi
+  tmp=$(/usr/bin/mktemp "${conf}.XXXXXXXX") || die invalid_targets "$conf"
+  if test -n "${new-}"; then
+    /usr/bin/awk '1' "$conf" > "$tmp" && printf '%s\n' "$new" >> "$tmp"
+  else
+    /bin/cp "$additions" "$tmp"
+  fi && /bin/mv -f "$tmp" "$conf" || {
+    /bin/rm -f -- "$tmp"
+    die invalid_targets "$conf"
+  }
+}
+
 install_languages() {
   test "$STOW_ONLY" -eq 0 || return 0
 
@@ -4655,7 +5048,10 @@ install_languages() {
   mise_conf="$mise_conf_dir/kaisian.toml"
 
   if test "$DRY_RUN" -eq 1; then
-    printf 'Would install %s and run mise install\n' "$mise_conf"
+    if test -n "$SELECTED_LANGS"; then
+      printf 'Would install missing tool entries in %s\n' "$mise_conf"
+      printf 'Would run mise install for selected languages: %s\n' "$SELECTED_LANGS"
+    fi
     return 0
   fi
 
@@ -4670,26 +5066,26 @@ install_languages() {
     MISE_EXEC=$(get_tool_exec mise) || die bootstrap_failed 'mise executable not found after installation'
   fi
 
-  if test -n "$MISE_TOOLS"; then
-    nl=$(printf '\n.')
-    nl=${nl%.}
-    registry="$nl$("$MISE_EXEC" registry 2>/dev/null | /usr/bin/awk 'NF {print $1}')$nl"
-    unknown_tools=''
-    for tool in $MISE_TOOLS; do
-      case "$registry" in
-        *"$nl$tool$nl"*) ;;
-        *) unknown_tools="$unknown_tools $tool" ;;
-      esac
-    done
-    test -z "$unknown_tools" || die unknown_mise_tools "${unknown_tools# }"
-  fi
+  # MISE_TOOLS is a space-separated list of validated, deduplicated tool names.
+  # shellcheck disable=SC2086
+  set -- $MISE_TOOLS
+  test "$#" -gt 0 || return 0
+  nl=$(printf '\n.')
+  nl=${nl%.}
+  registry="$nl$("$MISE_EXEC" registry 2>/dev/null | /usr/bin/awk 'NF {print $1}')$nl"
+  unknown_tools=''
+  for tool in "$@"; do
+    case "$registry" in
+      *"$nl$tool$nl"*) ;;
+      *) unknown_tools="$unknown_tools $tool" ;;
+    esac
+  done
+  test -z "$unknown_tools" || die unknown_mise_tools "${unknown_tools# }"
 
+  physical_parent_safe "$mise_conf" || die invalid_targets "$mise_conf"
   /bin/mkdir -p "$mise_conf_dir" 2>/dev/null || die invalid_targets "failed to create $mise_conf_dir"
-  /bin/cp "$mise_config_path" "$mise_conf" || die invalid_targets "failed to write $mise_conf"
-  /bin/chmod 644 "$mise_conf" 2>/dev/null || true
-
-  test -n "$MISE_TOOLS" || return 0
-  "$MISE_EXEC" install || die mise_install_failed "$?"
+  merge_mise_tools "$mise_conf" "$mise_config_path"
+  "$MISE_EXEC" install "$@" || die mise_install_failed "$?"
 }
 
 prepend_path_dir() {
@@ -4758,6 +5154,8 @@ run_agent_child() {
   if test "$agent_id" = 'omp'; then
     local omp_bun_bin="${BUN_INSTALL_BIN:-$target_home/.local/bin}"
     BUN_INSTALL_BIN="$omp_bun_bin" HOME="$target_home" PATH="$child_path" "$agent_shell" "$script_path"
+  elif test "$agent_id" = 'codex' && test "$ASSUME_YES" -eq 1; then
+    CODEX_NON_INTERACTIVE=1 HOME="$target_home" PATH="$child_path" "$agent_shell" "$script_path"
   else
     HOME="$target_home" PATH="$child_path" "$agent_shell" "$script_path"
   fi
@@ -4905,6 +5303,7 @@ print_feature_notes() {
 main() {
   resolve_language ''
   parse_args "$@"
+  detect_platform
   validate_home
   acquire_lock
   if prompt_prefs_requested; then
@@ -4930,6 +5329,7 @@ main() {
   plan_manifest "$CHECKOUT_DIR/.kaisian.json" "$CHECKOUT_DIR"
   validate_custom_selections
   build_package_map || die invalid_package_tree
+  select_installed_groups
   validate_typed_tree || die invalid_package_tree
   preflight_targets || die invalid_targets
   confirm_conflicts || exit 1
@@ -4944,6 +5344,7 @@ main() {
   install_packages
   install_languages
   install_agents
+  set_default_shell
   print_feature_notes
   return 0
 }

@@ -1,42 +1,125 @@
 # kaisian
 
-A macOS setup entry point for dotfiles, terminal fonts, Homebrew tools,
-programming languages, and AI CLIs.
+Choose the environment you want to configure: **macOS**, **Ubuntu** (native or
+inside WSL), or **Windows 11** preparing a host for WSL.
 
 ## Get your setup
 
-Visit [kaisian.phx.tw](https://kaisian.phx.tw) to choose what to install and
-copy a ready-to-run setup command. For example:
+Open `/macos` for the Mac installer, `/ubuntu` for the Ubuntu installer, or
+`/windows` for the Microsoft WSL Comfort guide. These are shareable
+URLs: visiting the Ubuntu page in a Windows browser still generates Linux
+instructions. Run them in the Ubuntu shell, not PowerShell.
 
-```sh
-curl -fsSL https://kaisian.phx.tw | bash -s -- --yes --prompt prompt-pure --font font-sauce-code-pro-nerd-font --brew ripgrep,fzf --langs python,node --lang en
-```
+On macOS and Ubuntu, select your tools and paste the single generated command
+into the target shell. It downloads `setup.sh` to a temporary file, checks its
+SHA-256 against the version served with the page, then runs it with your selections.
+If the download or checksum check fails, the installer does not run.
 
-Review [setup.sh](https://github.com/taiansu/kaisian/blob/main/setup.sh) before running it. kaisian bootstraps Homebrew, git, and stow,
+The note beneath the command links to `/setup.sh` for review. kaisian bootstraps Homebrew, git, and stow,
 clones the dotfiles repository, backs up conflicting files, and stows the selected
-groups into your home directory. It writes a Ghostty font override, then installs
+groups into your home directory. On macOS it can write a Ghostty font override. It installs
 the selected Homebrew packages with `brew bundle` and the selected languages with
 mise. Selected AI CLIs are installed afterward using their official installers.
 Homebrew, git, stow, and mise are always included, not selectable tools.
-Homebrew installation may require a sudo password.
+With `--yes`, the initial Homebrew installation skips its confirmation prompt.
+This does not grant sudo access. If the Homebrew prefix needs administrator
+access, run `sudo -v` in the same terminal before starting kaisian.
 If Git, Stow, or mise is not on `PATH`, the installer also checks the selected
 Homebrew's formula prefix; you do not need to load `brew shellenv` first.
+
+## Updating an existing setup
+
+On macOS or inside Ubuntu (including WSL), generate a **new command** and
+select only what you want to add or change. The page cannot read your local
+settings. The preview is an example, not a snapshot. **Select first-install
+recommendations** explicitly selects the default theme, single-line layout,
+time, supported Homebrew tools, Python, Node and, on Mac when available,
+Source Code Pro. Reusing an old command reapplies its explicit options.
+
+- Without a group selection, kaisian updates the dotfiles checkout and uses
+  groups identified by their existing Stow links. A local replacement stays
+  in place: new links for that group are skipped. To explicitly reapply a
+  group, use `--groups` or `--profile`; `--yes` approves conflict backups
+  under `${XDG_STATE_HOME:-$HOME/.local/state}/kaisian/backups/`.
+  Edits inside the checkout still stop the update; use `local.zsh` for
+  personal shell settings.
+- Unchecked tools are not removed. Homebrew can upgrade selected packages
+  and group dependencies. Selected AI installers run again. Only explicitly
+  selected features reapply settings such as macOS hotkeys.
+- For example, `bash setup.sh --langs zig` adds Zig without dropping Python,
+  Node or their version pins. Omitting `--langs` leaves the mise config alone.
+- In WSL, run the Ubuntu command as the same Linux user in the same distro.
+  There is no need to repeat the Windows host steps. Updates do not change
+  your login shell.
+
+## Windows 11: prepare the host, then use the Ubuntu page
+
+If WSL and Ubuntu already work and you do not want to change Windows, skip
+directly to `/ubuntu`. Otherwise:
+
+1. Install the [stable Windows Terminal with WinGet](https://github.com/microsoft/terminal#via-windows-package-manager-cli-aka-winget):
+
+   ```powershell
+   winget install --id Microsoft.WindowsTerminal -e
+   ```
+
+   Open Windows Terminal → **Settings → Startup → Default terminal application**,
+   choose **Windows Terminal**, and save. This is [Microsoft's default terminal setting](https://learn.microsoft.com/en-us/windows/terminal/install#set-your-default-terminal-application),
+   not the default shell profile.
+2. In PowerShell, run [Microsoft's WSL Comfort](https://github.com/microsoft/WindowsDeveloperConfig/tree/main/wsl-comfort)
+   with **both** arguments below; `-NonInteractive` alone would accept the Linux installation plan.
+
+   ```powershell
+   & ([scriptblock]::Create((irm https://aka.ms/devconfig/wsl-comfort/setup.ps1))) -NonInteractive -BootstrapArgs '--help'
+   ```
+
+   Comfort prepares WSL and Ubuntu and can resume after a reboot and sign-in.
+   In the [reviewed Linux bootstrap](https://github.com/microsoft/WindowsDeveloperConfig/blob/6b1c5a1dadd429570dd50ff44b15c0b5b86bc414/wsl-comfort/comfort-shell-bootstrap.sh#L796-L808),
+   `--help` exits successfully before applying the Linux plan. It is not a dedicated
+   skip option or a guarantee of zero writes: the launcher still copies the bootstrap
+   into Ubuntu. Windows then installs the Nerd Fonts and adds `Comfort Shell - <distro>`
+   (Cascadia Mono NF, 13 pt) without changing other profiles, the Windows theme or File Explorer.
+   If Defender or policy blocks the script, stop; do not weaken protections.
+3. Run `wsl -d Ubuntu` in PowerShell, or open the new Comfort Shell profile for
+   the distro Comfort selected. Create a Linux account if prompted, then run the
+   command generated on `/ubuntu` inside Ubuntu as that user.
+
+## Ubuntu: native or in WSL
+
+Ubuntu uses the same shell installer and catalog in both environments:
+
+- Run as a regular user. Supply sudo only when the installer asks for it.
+  Missing system packages (`build-essential`, `procps`, `curl`, `file`, `git`,
+  `nodejs`, `jq`, `zsh`) come from apt. Homebrew on Linux provides the selected
+  formulae, GNU Stow links the selected dotfiles, and mise manages development runtimes.
+- After installation, new login shells use zsh. Ubuntu never installs Windows
+  fonts or terminal settings. Explicit macOS-only casks, features and `--font`
+  are rejected; cask dependencies are skipped.
+- `/usr/bin/node` runs the same manifest validation and selection rules as macOS;
+  jq inspects Homebrew metadata and Git submodule prerequisites. A dry run without
+  system Node or jq previews the bootstrap and stops. Choosing `--langs node`
+  separately installs the development runtime via mise; the distro Node package
+  is not a substitute for Pi's Node/npm requirement.
+- `--multiline`, `--show-time`, catalog taps and `--agents` work inside the chosen
+  distribution. AI CLIs are opt-in, not installed on the Windows host.
+- Use `--dry-run` to preview; it may fetch/update the dotfiles checkout even
+  though it does not apply the configuration. `--yes` approves conflict backups.
 
 ## Options
 
 | Flag | Purpose |
 | --- | --- |
-| `--prompt NAME` | Use the default profile with its prompt group swapped for `NAME`. |
+| `--prompt NAME` | Choose a prompt for the default profile on first install, or switch only the prompt on update. |
 | `--groups NAME[,NAME...]` | Select stow groups exactly; at most one `kind: "prompt"` group. |
-| `--profile NAME` | Select a named profile. Without any selection flag the `default` profile is used (every group if the manifest has none). |
+| `--profile NAME` | Select a named profile. Without a selection flag, keep linked groups, or use `default` on first install (all groups if there is no default). |
 | `--interactive` | Select groups with fzf, if installed; optional terminal-only mode. |
 | `--all` | Select every group; still subject to the one-prompt limit. |
-| `--font CASK` | Select a cask from the manifest's `fonts` array. |
+| `--font CASK\|system` | macOS only: select a font cask or clear the kaisian override to use the system font. |
 | `--multiline true\|false` | Put context and command input on two lines, or combine them on one line. |
 | `--show-time true\|false` | Show or hide the prompt timestamp. When enabled explicitly, it appears at the input line's right edge. |
 | `--brew NAME[,NAME...]` | Select catalog entries or add official Homebrew formula/cask names. Extra names are verified and classified by Homebrew before dotfiles are applied. |
 | `--langs LANG[,LANG...]` | Select tools to install via mise (e.g. `python,node,go` or any tool in the mise registry); Elixir also installs Erlang. |
-| `--agents ID[,ID...]` | Run selected official AI CLI installers: `codex`, `claude`, `pi`, `omp`. |
+| `--agents ID[,ID...]` | Run selected official AI CLI installers: `codex`, `claude`, `pi`, `omp`, `agy`. |
 | `--features NAME[,NAME...]` | Select features from the manifest's `features` array. |
 | `--stow-only` | Bootstrap and stow, and write selected font/prompt preferences, but do not install packages, languages, or AI CLIs. |
 | `--dry-run` | Preview changes, bootstrap requirements, and generated inputs without installing anything. |
@@ -44,14 +127,13 @@ Homebrew's formula prefix; you do not need to load `brew shellenv` first.
 | `--repo URL\|OWNER/REPO[/tree/REF]` | Use another dotfiles source; requires a ref via `/tree/REF` or `--ref`. |
 | `--ref REF` | Choose a repository reference; defaults to the `kaisian` branch of `taiansu/dotfiles`. |
 | `--dir PATH` | Set the local checkout directory. |
-| `--yes` | Auto-confirm conflict backups; required for `curl \| bash` since stdin is the script. |
+| `--yes` | Auto-confirm conflict backups and run the initial Homebrew installer non-interactively; required for `curl \| bash` since stdin is the script. |
 | `-h`, `--help` | Show usage. |
 
 Selection flags (`--prompt`, `--groups`, `--profile`, `--interactive`, `--all`) are
 mutually exclusive. Optional font, brew, language, and AI CLI selections default
 to empty in the CLI. mise is installed even with empty selections.
-The web generator omits the selection flag when the chosen prompt is the default
-profile's prompt and emits `--prompt NAME` otherwise.
+Selecting a theme explicitly, including the default theme, requests a switch.
 
 On a fresh install, Ghostty uses macOS's built-in Menlo at 15 pt. The website
 omits `--font` by default, so no font cask is installed and any existing
@@ -69,8 +151,14 @@ Homebrew package syntax without third-party tap paths (`/`). Before moving
 conflicts or applying dotfiles, the installer asks Homebrew to verify each
 additional name and classify it as a formula or cask, then writes the complete
 Brewfile and installs it with `brew bundle`. The mise configuration is copied
-to `~/.config/mise/conf.d/kaisian.toml` and applied with `mise install` after
-each tool name is checked against the mise registry. Kaisian itself does not
+into `~/.config/mise/conf.d/kaisian.toml` on first use. Later runs add only
+missing tools, preserving existing versions and comments. Keep this file in
+the generated flat `[tools]` format with string versions; other formats stop
+the merge without overwriting the file. Put more complex settings in your
+own mise config. After checking each name against the
+mise registry, kaisian passes only the selected tools (including Erlang when
+Elixir is selected) to `mise install`. Unrelated tools in other mise configs
+are not requested. Kaisian itself does not
 rewrite shell rc files; selected upstream AI installers may adjust shell profiles
 as part of their own PATH handling.
 
@@ -84,9 +172,9 @@ For local testing, `KAISIAN_MISE_EXEC` selects a replacement mise executable,
 
 ## Prompt preferences
 
-The page defaults to a single-line prompt with time enabled. The two checkboxes
-apply to all six themes, keep their values when changing themes, fonts, or
-languages, and emit explicit `--multiline false --show-time true` arguments.
+The layout and time controls each default to **Keep current**. Choose **On**
+or **Off** to emit the corresponding `--multiline` or `--show-time` flag.
+They keep their values when changing themes, fonts or languages.
 The font selector displays the selected font's localized feature description.
 Prompt and font cards share the same desktop row height.
 
@@ -113,17 +201,18 @@ configuration; `--stow-only` applies selected preferences without installing too
 
 ## AI CLI installers
 
-All four AI CLI checkboxes are unchecked by default. The browser emits only
+All AI CLI checkboxes are unchecked by default. The browser emits only
 selected IDs in `--agents`; unknown IDs and empty list entries are rejected.
 These installers are independent of the dotfiles manifest and use a fixed
 official-source allowlist in `setup.sh`, not arbitrary script URLs.
 
-| ID | Official name | Official macOS installer |
+| ID | Official name | Official Unix installer |
 | --- | --- | --- |
 | `codex` | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli.md) | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` |
 | `claude` | [Claude Code](https://code.claude.com/docs/en/setup) | `curl -fsSL https://claude.ai/install.sh \| bash` |
 | `pi` | [Pi](https://pi.dev/docs/latest/quickstart) | `curl -fsSL https://pi.dev/install.sh \| sh` |
 | `omp` | [omp](https://omp.sh/) | `curl -fsSL https://omp.sh/install \| sh` |
+| `agy` | [Google Antigravity CLI](https://antigravity.google/docs/getting-started) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
 
 Kaisian downloads each selected script completely into its private sandbox
 before executing it with the official shell. Download or execution errors stop
@@ -138,8 +227,10 @@ The AI CLI section marks Codex CLI and Pi with matching footnotes:
 - **Pi:** requires Node.js 22.19+ and npm. Its installer can prompt about missing
   dependencies, reinstalling or migrating an existing installation, and starting Pi.
 
-Upstream prompts remain interactive; Kaisian does not automatically choose
-uninstallation or launch the installed agents.
+With `--yes`, kaisian sets `CODEX_NON_INTERACTIVE=1` only for the Codex
+installer: it neither launches Codex nor removes an existing installation.
+Without `--yes`, Codex keeps its upstream prompt behavior. Other agents are
+unaffected; `--yes` does not answer their prompts or supply a sudo password.
 
 Agent subprocesses receive `~/.local/bin` and the installed Node/Bun runtimes
 selected by this run's mise configuration on PATH. Runtime paths come from
@@ -175,7 +266,7 @@ of its top-level stow package directory.
   ],
   "profiles": {"default": ["home", "prompt-default"]},
   "fonts": [
-    {"cask": "font-sauce-code-pro-nerd-font", "family": "SauceCodePro NFM", "description": {"en": "Source Code Pro", "zh-TW": "Source Code Pro 字型"}}
+    {"cask": "font-sauce-code-pro-nerd-font", "family": "SauceCodePro NFM", "nerd_font": "SourceCodePro", "description": {"en": "Source Code Pro", "zh-TW": "Source Code Pro 字型"}}
   ],
   "brew": [
     {"name": "ripgrep", "description": {"en": "Fast search", "zh-TW": "快速搜尋"}},
@@ -204,6 +295,8 @@ Names must match ASCII `[A-Za-z0-9._@+-]+` (no `/`). Groups may declare an optio
 top-level `brew` array); selecting the group automatically includes those tools in
 the installation. `kind` is optional; its only valid value is `prompt`. `fonts` and
 `brew` are optional arrays. A brew entry's `cask` defaults to `false`.
+An existing `nerd_font` field is accepted as asset metadata; Windows fonts are
+provided by WSL Comfort rather than by this catalog.
 
 A catalog brew entry may declare `tap: {"name": "owner/repo", "trusted": true}`.
 Tap names use two lowercase ASCII name segments separated by one `/`; URLs,
@@ -237,9 +330,9 @@ branch; editing only dotfiles `main` does not change the released manifest.
 ### Editing the installer
 
 Edit manifest validation in `installer/manifest.js` and group selection in
-`installer/selection.js`. Both use the same in-memory manifest. `installer/run.js`
-connects them to the macOS filesystem and fzf using `/usr/bin/osascript`; users
-do not need Node or Bun. Bash still consumes the plan's `selected.txt`,
+`installer/selection.js`. The same JavaScript is embedded for both platforms:
+macOS runs it with `/usr/bin/osascript` (no Node or Bun required); Ubuntu uses the
+distro's `/usr/bin/node`. Bash consumes the plan's `selected.txt`,
 `unselected.txt`, and package tables.
 
 After changing these sources, run `bash scripts/assemble-setup.sh` and commit the
@@ -259,18 +352,16 @@ For prompt-option releases, publish the updated dotfiles `kaisian` branch and
 matching two-part preview metadata before deploying the new page; otherwise the
 released shell layouts will not read the generated prompt preferences.
 
-Local preview (Python 3):
+Set the optional Worker variable `KAISIAN_DOTFILES_REF` to a full lowercase
+40-digit dotfiles commit for a pinned test deployment. Both the generated
+options and the remote manifest use that ref. The Worker serves the `setup.sh`
+bundled with that build, not a redirect to another branch.
 
-```sh
-python3 -m http.server 8765 --directory web
-```
-
-Open `http://localhost:8765/`. On localhost the page loads
-`fixtures/manifest.json` without browser caching; keep that fixture identical to
-the canonical `.kaisian.json` in the dotfiles repository. `?manifest=<url>` can
-point to another manifest (cross-origin URLs need CORS). English / Traditional
-Chinese selection is remembered locally. The page defaults to the default
-profile, Menlo, every optional Homebrew tool, Python, and Node. Custom
+Run `bun x wrangler dev` for all three routes and `/setup.sh` locally. On
+localhost the page loads the bundled `/fixtures/manifest.json` without browser
+caching; keep it identical to the tested dotfiles manifest. English / Traditional
+Chinese selection is remembered locally. The Unix pages start without optional selections.
+Ubuntu has no font selector. Custom
 Homebrew and mise names are validated against the installer's format rules;
 invalid input disables command copying. Homebrew performs authoritative
 existence and formula/cask classification during installer preflight. Empty
@@ -286,8 +377,9 @@ bun x wrangler dev
 bun x wrangler deploy
 ```
 
-`wrangler.jsonc` imports HTML and SVG as text and declares `kaisian.phx.tw` as a Workers
-Custom Domain. `wrangler deploy` deploys the Worker and binds that domain; the
+`wrangler.jsonc` imports HTML, SVG and the shell installer as text. The config
+declares `kaisian.phx.tw` as a Workers Custom Domain;
+`wrangler deploy` deploys the Worker and binds that domain. The
 logged-in Cloudflare account must own the `phx.tw` zone.
 The page loads the GA4 Google tag with measurement ID `G-B6SP0HZDEN` from its
 HTML `<head>`. It does not install a Google Tag Manager container.
@@ -299,10 +391,9 @@ keep automatic snippet injection disabled for this site to avoid duplicate page 
 `/favicon.svg` and `/favicon.ico` both return the site's SVG mark with
 `image/svg+xml`, regardless of the `Accept` header. These image routes are handled
 before content negotiation so browser icon requests never redirect to the installer.
-For other paths, requests whose `Accept` header includes `text/html` receive the page;
-other requests receive a 302 redirect to
-`https://raw.githubusercontent.com/taiansu/kaisian/main/setup.sh`.
-The local fixture is for the Python preview and is not served by the Worker.
-For `wrangler dev`, override the local default with
-`?manifest=https://raw.githubusercontent.com/taiansu/dotfiles/kaisian/.kaisian.json`.
+The Windows PowerShell downloads and `/win` are retired (HTTP 410). Platform
+pages return HTML regardless of the `Accept` header. At `/`, browsers are
+redirected to a platform page, including older `?platform=mac` or
+`?platform=windows` bookmarks. Command-line requests to `/` still receive
+the shell installer; `/setup.sh` serves it explicitly. Unknown paths return 404.
 Local Wrangler build artifacts and caches under `.wrangler/` are git-ignored.
