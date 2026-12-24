@@ -27,6 +27,31 @@ access, run `sudo -v` in the same terminal before starting kaisian.
 If Git, Stow, or mise is not on `PATH`, the installer also checks the selected
 Homebrew's formula prefix; you do not need to load `brew shellenv` first.
 
+## Updating an existing setup
+
+On macOS or inside Ubuntu (including WSL), generate a **new command** and
+select only what you want to add or change. The page cannot read your local
+settings. The preview is an example, not a snapshot. **Select first-install
+recommendations** explicitly selects the default theme, single-line layout,
+time, supported Homebrew tools, Python, Node and, on Mac when available,
+Source Code Pro. Reusing an old command reapplies its explicit options.
+
+- Without a group selection, kaisian updates the dotfiles checkout and uses
+  groups identified by their existing Stow links. A local replacement stays
+  in place: new links for that group are skipped. To explicitly reapply a
+  group, use `--groups` or `--profile`; `--yes` approves conflict backups
+  under `${XDG_STATE_HOME:-$HOME/.local/state}/kaisian/backups/`.
+  Edits inside the checkout still stop the update; use `local.zsh` for
+  personal shell settings.
+- Unchecked tools are not removed. Homebrew can upgrade selected packages
+  and group dependencies. Selected AI installers run again. Only explicitly
+  selected features reapply settings such as macOS hotkeys.
+- For example, `bash setup.sh --langs zig` adds Zig without dropping Python,
+  Node or their version pins. Omitting `--langs` leaves the mise config alone.
+- In WSL, run the Ubuntu command as the same Linux user in the same distro.
+  There is no need to repeat the Windows host steps. Updates do not change
+  your login shell.
+
 ## Windows 11: prepare the host, then use the Ubuntu page
 
 If WSL and Ubuntu already work and you do not want to change Windows, skip
@@ -84,12 +109,12 @@ Ubuntu uses the same shell installer and catalog in both environments:
 
 | Flag | Purpose |
 | --- | --- |
-| `--prompt NAME` | Use the default profile with its prompt group swapped for `NAME`. |
+| `--prompt NAME` | Choose a prompt for the default profile on first install, or switch only the prompt on update. |
 | `--groups NAME[,NAME...]` | Select stow groups exactly; at most one `kind: "prompt"` group. |
-| `--profile NAME` | Select a named profile. Without any selection flag the `default` profile is used (every group if the manifest has none). |
+| `--profile NAME` | Select a named profile. Without a selection flag, keep linked groups, or use `default` on first install (all groups if there is no default). |
 | `--interactive` | Select groups with fzf, if installed; optional terminal-only mode. |
 | `--all` | Select every group; still subject to the one-prompt limit. |
-| `--font CASK` | macOS only: select a cask from the manifest's `fonts` array. |
+| `--font CASK\|system` | macOS only: select a font cask or clear the kaisian override to use the system font. |
 | `--multiline true\|false` | Put context and command input on two lines, or combine them on one line. |
 | `--show-time true\|false` | Show or hide the prompt timestamp. When enabled explicitly, it appears at the input line's right edge. |
 | `--brew NAME[,NAME...]` | Select catalog entries or add official Homebrew formula/cask names. Extra names are verified and classified by Homebrew before dotfiles are applied. |
@@ -108,8 +133,7 @@ Ubuntu uses the same shell installer and catalog in both environments:
 Selection flags (`--prompt`, `--groups`, `--profile`, `--interactive`, `--all`) are
 mutually exclusive. Optional font, brew, language, and AI CLI selections default
 to empty in the CLI. mise is installed even with empty selections.
-The web generator omits the selection flag when the chosen prompt is the default
-profile's prompt and emits `--prompt NAME` otherwise.
+Selecting a theme explicitly, including the default theme, requests a switch.
 
 On a fresh install, Ghostty uses macOS's built-in Menlo at 15 pt. The website
 omits `--font` by default, so no font cask is installed and any existing
@@ -127,7 +151,11 @@ Homebrew package syntax without third-party tap paths (`/`). Before moving
 conflicts or applying dotfiles, the installer asks Homebrew to verify each
 additional name and classify it as a formula or cask, then writes the complete
 Brewfile and installs it with `brew bundle`. The mise configuration is copied
-to `~/.config/mise/conf.d/kaisian.toml`. After checking each name against the
+into `~/.config/mise/conf.d/kaisian.toml` on first use. Later runs add only
+missing tools, preserving existing versions and comments. Keep this file in
+the generated flat `[tools]` format with string versions; other formats stop
+the merge without overwriting the file. Put more complex settings in your
+own mise config. After checking each name against the
 mise registry, kaisian passes only the selected tools (including Erlang when
 Elixir is selected) to `mise install`. Unrelated tools in other mise configs
 are not requested. Kaisian itself does not
@@ -144,9 +172,9 @@ For local testing, `KAISIAN_MISE_EXEC` selects a replacement mise executable,
 
 ## Prompt preferences
 
-The page defaults to a single-line prompt with time enabled. The two checkboxes
-apply to all six themes, keep their values when changing themes, fonts, or
-languages, and emit explicit `--multiline false --show-time true` arguments.
+The layout and time controls each default to **Keep current**. Choose **On**
+or **Off** to emit the corresponding `--multiline` or `--show-time` flag.
+They keep their values when changing themes, fonts or languages.
 The font selector displays the selected font's localized feature description.
 Prompt and font cards share the same desktop row height.
 
@@ -332,9 +360,8 @@ bundled with that build, not a redirect to another branch.
 Run `bun x wrangler dev` for all three routes and `/setup.sh` locally. On
 localhost the page loads the bundled `/fixtures/manifest.json` without browser
 caching; keep it identical to the tested dotfiles manifest. English / Traditional
-Chinese selection is remembered locally. The Unix pages default to the default
-profile, supported optional Homebrew tools, Python and Node. macOS defaults
-to Source Code Pro when the catalog includes it, otherwise to the system font; Ubuntu has no font selector. Custom
+Chinese selection is remembered locally. The Unix pages start without optional selections.
+Ubuntu has no font selector. Custom
 Homebrew and mise names are validated against the installer's format rules;
 invalid input disables command copying. Homebrew performs authoritative
 existence and formula/cask classification during installer preflight. Empty

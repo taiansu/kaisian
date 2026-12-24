@@ -249,13 +249,28 @@
       font-size: 15px;
       cursor: pointer;
     }
-    .prompt-option input {
-      margin: 0;
-      width: 16px;
-      height: 16px;
-      flex-shrink: 0;
-      accent-color: var(--accent);
+    .prompt-option .styled-select {
+      width: auto;
+      padding-block: 6px;
     }
+    .setup-options {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      font-size: 15px;
+      color: var(--muted);
+    }
+    .setup-options button {
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      color: var(--text);
+      background: var(--panel);
+      font: inherit;
+      cursor: pointer;
+    }
+    .setup-options button:hover { border-color: var(--accent); }
     .font-detail {
       margin: 0;
       padding: 16px 20px 0;
@@ -806,6 +821,10 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
     </div>
 
     <form id="choices" hidden>
+      <div class="setup-options">
+        <button type="button" id="recommended"></button>
+        <span id="incremental-note"></span>
+      </div>
       <div id="sections"></div>
     </form>
 
@@ -888,7 +907,16 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         headline: "A few simple choices.<br>Get a <span class=\"accent\">pro</span> setup.",
         headlineWindows: "Prepare Windows for Ubuntu.",
         intro: "Curated prompts, fonts, and tools — years of tuning, one page of choices.",
-        introWindows: "Already have WSL and Ubuntu installed and no Windows settings to change? <a href=\"/ubuntu\">Go straight to Ubuntu setup.</a>",
+        introWindows: "Already using Ubuntu in WSL? Skip the Windows steps and <a href=\"/ubuntu\">update inside Ubuntu</a>.",
+        recommended: "Select first-install recommendations",
+        incrementalNote: "Only select what you want to add or change. Unchecked tools stay installed.",
+        keep: "Keep current",
+        keepPrompt: "Keep current / default on first install",
+        keepFont: "Keep current / Menlo on first install",
+        keepFontDetail: "Leave Ghostty’s font setting alone. Select Menlo to clear the kaisian override.",
+        enabled: "On",
+        disabled: "Off",
+        example: "Example · current settings are not read",
         platform: "Platform",
         language: "Language",
         pageTitle: "kaisian — Set up your Mac",
@@ -939,7 +967,6 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         windowsUbuntuAccount: "If prompted, create a Linux username and password.",
         windowsUbuntuDefaultProfile: "To open Ubuntu by default in Windows Terminal, go to Settings → Startup → Default profile, select the matching Comfort Shell profile (e.g. Comfort Shell - Ubuntu), and save.",
         copyWindows: "Copy",
-        selectGroupPrompt: "Select at least one dotfile group to generate an install command.",
         copy: "[ COPY ]",
         copied: "[ COPIED ]",
         copyFailed: "[ COPY FAILED ]",
@@ -950,7 +977,16 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         headline: "直覺點選，<br><span class=\"accent\">職人</span>配置",
         headlineWindows: "在 Windows 上準備好 Ubuntu",
         intro: "精選的提示字元、字型與工具——多年調校，一行安裝。",
-        introWindows: "已安裝好 WSL 及 Ubuntu，也不需要變更 Windows 設定？<a href=\"/ubuntu\">直接前往 Ubuntu 安裝頁</a>。",
+        introWindows: "已經在 WSL 使用 Ubuntu？略過 Windows 設定，<a href=\"/ubuntu\">直接在 Ubuntu 裡更新</a>。",
+        recommended: "套用首次安裝建議值",
+        incrementalNote: "只需選取要新增或變更的項目。未勾選的工具不會移除。",
+        keep: "沿用",
+        keepPrompt: "沿用現有主題（首次使用預設主題）",
+        keepFont: "沿用現有字型（首次使用 Menlo）",
+        keepFontDetail: "保留 Ghostty 的字型設定。若要清除 kaisian 的字型設定，請選 Menlo。",
+        enabled: "開啟",
+        disabled: "關閉",
+        example: "預覽範例，未讀取本機設定",
         platform: "平台",
         language: "語言",
         pageTitle: "kaisian — 設定你的 Mac",
@@ -1001,7 +1037,6 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         windowsUbuntuAccount: "依提示建立 Linux 使用者名稱與密碼。",
         windowsUbuntuDefaultProfile: "若想以後開啟 Windows Terminal 就直接進入 Ubuntu，請到「設定 → 啟動 → 預設設定檔」，選擇對應的 Comfort Shell 設定檔（例如 Comfort Shell - Ubuntu），並儲存。",
         copyWindows: "複製",
-        selectGroupPrompt: "請至少選取一個設定檔群組以產生安裝指令。",
         copy: "[ 複製 ]",
         copied: "[ 已複製 ]",
         copyFailed: "[ 複製失敗 ]",
@@ -1015,11 +1050,11 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       manifest: null,
       prompt: "",
       font: "",
-      multiline: false,
-      showTime: true,
+      multiline: null,
+      showTime: null,
       brew: new Set(),
       customBrewInput: "",
-      langs: new Set(["python", "node"]),
+      langs: new Set(),
       customLangInput: "",
       agents: new Set(),
       features: new Set(),
@@ -1273,11 +1308,17 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         > clock.parentElement.clientWidth;
     }
 
+    function defaultPrompt() {
+      const prompts = state.manifest.groups.filter(group => group.kind === "prompt");
+      return state.manifest.profiles?.default?.find(name => prompts.some(p => p.name === name)) || prompts[0]?.name || "";
+    }
+
     function renderPreview() {
       previewResizeObserver?.disconnect();
       const container = byId("preview-content");
       container.replaceChildren();
-      const promptGroup = state.manifest.groups.find(group => group.name === state.prompt);
+      const previewPrompt = state.prompt || defaultPrompt();
+      const promptGroup = state.manifest.groups.find(group => group.name === previewPrompt);
       const font = isMacos() ? state.manifest?.fonts?.find(f => f.cask === state.font || f.preview === state.font) : null;
       const fontPreviewFamily = font?.preview || font?.family || (isMacos() ? "Menlo" : "monospace");
       const fontStack = isUbuntu()
@@ -1321,7 +1362,7 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       } else {
         inputRow = appendLine([...context, { text: " " }, ...input], true);
       }
-      if (state.showTime) {
+      if (state.showTime !== false) {
         const clock = document.createElement("span");
         clock.id = "preview-time";
         clock.className = "preview-time";
@@ -1336,8 +1377,8 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
 
       const promptName = promptGroup?.name || state.prompt || "";
       const fontName = font?.preview || font?.family || "";
-      byId("preview-caption").textContent = `PREVIEW · ${promptName}${fontName ? ` · ${fontName}` : ""}`
-        + ` · ${state.multiline ? "2 LINES" : "1 LINE"} · TIME ${state.showTime ? "ON" : "OFF"}`;
+      byId("preview-caption").textContent = `${text("example")} · ${promptName}${fontName ? ` · ${fontName}` : ""}`
+        + ` · ${state.multiline ? "2 LINES" : "1 LINE"} · TIME ${state.showTime !== false ? "ON" : "OFF"}`;
     }
 
     function renderPromptSection() {
@@ -1352,6 +1393,7 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       selectEl.setAttribute("aria-label", text("groups"));
 
       const prompts = state.manifest.groups.filter(g => g.kind === "prompt");
+      selectEl.append(new Option(text("keepPrompt"), "", false, !state.prompt));
       for (const group of prompts) {
         const opt = document.createElement("option");
         opt.value = group.name;
@@ -1375,16 +1417,17 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       for (const key of ["multiline", "showTime"]) {
         const label = document.createElement("label");
         label.className = "prompt-option";
-        const input = document.createElement("input");
-        Object.assign(input, { type: "checkbox", id: key, name: key, checked: state[key] });
+        const input = document.createElement("select");
+        Object.assign(input, { id: key, name: key, className: "styled-select" });
+        for (const [value, title] of [[null, "keep"], [true, "enabled"], [false, "disabled"]]) {
+          input.append(new Option(text(title), value === null ? "" : String(value), false, state[key] === value));
+        }
         input.addEventListener("change", () => {
-          state[key] = input.checked;
+          state[key] = input.value === "" ? null : input.value === "true";
           renderPreview();
           buildCommand();
         });
-        const title = document.createElement("span");
-        title.textContent = text(key);
-        label.append(input, title);
+        label.append(text(key), input);
         options.append(label);
       }
       fieldset.append(options);
@@ -1402,11 +1445,11 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       selectEl.className = "styled-select";
       selectEl.setAttribute("aria-label", text("fonts"));
       selectEl.setAttribute("aria-describedby", "font-detail");
-      const hasDefaultFont = fonts.some(font => font.cask === DEFAULT_FONT_CASK);
-      selectEl.append(new Option(text("systemFont"), "", !hasDefaultFont, state.font === ""));
+      selectEl.append(new Option(text("keepFont"), "", false, !state.font));
+      selectEl.append(new Option(text("systemFont"), "system", false, state.font === "system"));
 
       for (const font of fonts) {
-        const opt = new Option(font.preview || font.family, font.cask, font.cask === DEFAULT_FONT_CASK, font.cask === state.font);
+        const opt = new Option(font.preview || font.family, font.cask, false, font.cask === state.font);
         opt.title = description(font);
         selectEl.append(opt);
       }
@@ -1426,7 +1469,7 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       detail.setAttribute("aria-live", "polite");
       function updateDetail() {
         const selected = state.manifest.fonts.find(font => font.cask === state.font);
-        detail.textContent = selected ? description(selected) : text("systemFontDetail");
+        detail.textContent = selected ? description(selected) : text(state.font ? "systemFontDetail" : "keepFontDetail");
       }
 
       selectEl.addEventListener("change", event => {
@@ -1713,18 +1756,6 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
     function buildCommand() {
       if (!state.manifest) return;
       const manifest = state.manifest;
-      const alwaysGroups = getAlwaysGroups();
-      const groups = [...alwaysGroups];
-      if (state.prompt) {
-        groups.push(state.prompt);
-      }
-      if (!groups.length) {
-        byId("command").value = text("selectGroupPrompt");
-        byId("copy").disabled = true;
-        byId("copy-status").textContent = "";
-        resizeCommand();
-        return;
-      }
 
       const { valid: customBrew, rejected: rejectedBrew } = parseCustomTools(state.customBrewInput);
       if (rejectedBrew.length) {
@@ -1765,15 +1796,12 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
 
       // setup.sh options as [flag, value?]; fonts are macOS-only.
       const options = [["--yes"]];
-      const defaults = manifest.profiles?.default ?? [];
-      if (!defaults.length) {
-        options.push(["--groups", groups.join(",")]);
-      } else if (state.prompt && !defaults.includes(state.prompt)) {
-        options.push(["--prompt", state.prompt]);
+      if (state.prompt) {
+        options.push([manifest.profiles?.default ? "--prompt" : "--groups", state.prompt]);
       }
       if (state.font && isMacos()) options.push(["--font", state.font]);
-      options.push(["--multiline", String(state.multiline)]);
-      options.push(["--show-time", String(state.showTime)]);
+      if (state.multiline !== null) options.push(["--multiline", String(state.multiline)]);
+      if (state.showTime !== null) options.push(["--show-time", String(state.showTime)]);
       if (brewList.length) options.push(["--brew", brewList.join(",")]);
       if (langs.length) options.push(["--langs", langs.join(",")]);
       if (agents.length) options.push(["--agents", agents.join(",")]);
@@ -1799,6 +1827,8 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       byId("language-group").setAttribute("aria-label", text("language"));
       for (const [id, key] of [
         ["language-label", "language"],
+        ["recommended", "recommended"],
+        ["incremental-note", "incrementalNote"],
         ["command-title", "commandTitle"],
         ["command-label", "commandLabel"]
       ]) {
@@ -1866,6 +1896,22 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
       });
     });
 
+    byId("recommended").addEventListener("click", () => {
+      state.prompt = defaultPrompt();
+      state.multiline = false;
+      state.showTime = true;
+      if (isMacos()) {
+        state.font = state.manifest.fonts.find(font => font.cask === DEFAULT_FONT_CASK)?.cask ?? "";
+      }
+      const forced = getForcedBrew();
+      for (const entry of platformBrew()) {
+        if (!forced.has(entry.name)) state.brew.add(entry.name);
+      }
+      state.langs.add("python");
+      state.langs.add("node");
+      render();
+    });
+
     async function loadManifest() {
       render();
       try {
@@ -1875,18 +1921,6 @@ reg.exe add 'HKCU\Console\%%Startup' /v DelegationTerminal /t REG_SZ /d '{E12CFF
         const response = await fetch(manifestUrl, IS_LOCAL ? { cache: "no-store" } : undefined);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         state.manifest = validateManifest(await response.json());
-        if (isMacos()) {
-          state.font = state.manifest.fonts.find(font => font.cask === DEFAULT_FONT_CASK)?.cask ?? "";
-        }
-        const prompts = (state.manifest.groups ?? []).filter(g => g.kind === "prompt");
-        const defaultPrompt = (state.manifest.profiles?.default ?? []).find(name => prompts.some(p => p.name === name)) || prompts[0]?.name || "";
-        state.prompt = defaultPrompt;
-        const forcedBrew = getForcedBrew();
-        state.brew = new Set(
-          (state.manifest.brew ?? [])
-            .map(entry => entry.name)
-            .filter(name => !forcedBrew.has(name))
-        );
       } catch {
         state.error = true;
       }

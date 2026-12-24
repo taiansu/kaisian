@@ -6089,6 +6089,18 @@ generated_install_inputs_and_font_content_case() {
     elixir_line=$(grep -n 'elixir = "latest"' "$mise_file" | cut -d: -f1)
     test "$erlang_line" -lt "$elixir_line" || exit 1
 
+    SELECTED_FONT=''
+    write_font_override || exit 1
+    test "$(cat "$font_file")" = "$font_content" || exit 1
+    SELECTED_FONT=system
+    validate_custom_selections || exit 1
+    DRY_RUN=1 write_font_override || exit 1
+    test "$(cat "$font_file")" = "$font_content" || exit 1
+    write_font_override || exit 1
+    assert_not_exists "$font_file" || exit 1
+    generate_install_inputs || exit 1
+    if grep -q '^cask "system"' "$brewfile"; then exit 1; fi
+
     cleanup
     trap - EXIT
     exit 0
@@ -6221,6 +6233,26 @@ install_execution_and_flags_case() {
     KAISIAN_MISE_REGISTRY="$(printf '%s\n' python node rust bun go erlang elixir)" install_languages || exit 1
     test "$(cat "$mise_log")" = "$(printf 'registry\ninstall python node rust bun go')" || exit 1
     cmp "$global_conf" "$ROOT/mise-before.toml" || exit 1
+    assert_contains "$(cat "$conf")" 'elixir = "latest"' || exit 1
+    assert_contains "$(cat "$conf")" 'erlang = "latest"' || exit 1
+    test "$(grep -c '^python =' "$conf")" = 1 || exit 1
+
+    # A subset, an addition and an empty selection preserve pins and comments.
+    printf '[tools]\npython = "3.12" # pinned\nnode = "22"\ngo = "latest"\n' > "$conf"
+    cp "$conf" "$ROOT/expected-tools"
+    for langs in python python,zig zig ''; do
+      SELECTED_LANGS="$langs"
+      generate_install_inputs || exit 1
+      install_languages || exit 1
+      if test "$langs" = python,zig; then printf 'zig = "latest"\n' >> "$ROOT/expected-tools"; fi
+      cmp "$ROOT/expected-tools" "$conf" || exit 1
+    done
+    printf '[tools]\npython = ["3.12", "3.13"]\n' > "$conf"
+    cp "$conf" "$ROOT/expected-tools"
+    SELECTED_LANGS=node
+    generate_install_inputs || exit 1
+    if (install_languages) >/dev/null 2>&1; then exit 1; fi
+    cmp "$ROOT/expected-tools" "$conf" || exit 1
 
     # 2. Unknown registry tool aborts before mise install and before writing conf.d
     rm -f "$conf"
@@ -6234,7 +6266,7 @@ install_execution_and_flags_case() {
     test "$(cat "$mise_log")" = 'registry' || exit 1
     test ! -e "$conf" || exit 1
 
-    # 3. Missing mise is installed through brew, then discovered on PATH; config still lands
+    # 3. Bootstrap mise without creating an empty config.
     : > "$brew_log"
     : > "$mise_log"
     rm -f "$conf"
@@ -6249,7 +6281,7 @@ install_execution_and_flags_case() {
     ) || exit 1
     test "$(cat "$brew_log")" = 'install mise' || exit 1
     test ! -s "$mise_log" || exit 1
-    test "$(cat "$conf")" = '[tools]' || exit 1
+    assert_not_exists "$conf" || exit 1
     SELECTED_LANGS='python,elixir'
 
     # 4. --stow-only skips generation and installation
@@ -6600,6 +6632,8 @@ feature_copy_conflict_backup_and_mode_case() {
     # Verify mode is 600 (-rw-------)
     target_mode=$(/usr/bin/stat -f '%Lp' "$new_target_file" 2>/dev/null)
     test "$target_mode" = '600' || exit 1
+    preflight_targets || exit 1
+    test ! -s "$CONFLICTS_FILE" || exit 1
 
     cleanup
     trap - EXIT
@@ -7152,6 +7186,48 @@ EOF
   return 0
 }
 
+incremental_update_case() {
+  (
+    export KAISIAN_TESTING=1
+    . "$SCRIPT"
+    HOME=$(make_home)
+    fake_tools=$(make_fake_bin)
+    make_behavioral_mock_stow "$fake_tools"
+    export KAISIAN_STOW_EXEC="$fake_tools/stow"
+    export KAISIAN_GIT_EXEC="$FAKE_GIT"
+    export KAISIAN_FAKE_GIT_MAP="$ROOT/incremental-map"
+    remote=$(make_remote_repo)
+    printf 'https://github.com/taiansu/dotfiles=%s\n' "$remote" > "$KAISIAN_FAKE_GIT_MAP"
+    mkdir -p "$remote"/{home,prompt-default,prompt-pure,karabiner}
+    cp "${SCRIPT%/*}/tests/fixtures/manifest-v2.json" "$remote/.kaisian.json"
+    printf '{}\n' > "$remote/karabiner/default.json"
+    printf 'shared\n' > "$remote/home/dot-shared"
+    printf 'original\n' > "$remote/home/dot-personal"
+    printf 'pure\n' > "$remote/prompt-pure/dot-prompt"
+    printf 'default\n' > "$remote/prompt-default/dot-prompt"
+    git -C "$remote" add . && git -C "$remote" commit -qm prompts || exit 1
+    PATH="$fake_tools:/usr/bin:/bin"
+    (main --ref main --yes --prompt prompt-pure --multiline true --font font-sauce-code-pro-nerd-font --langs python,node) || exit 1
+    test "$(cat "$HOME/.prompt")" = pure || exit 1
+    mv "$HOME/.personal" "$HOME/old-link"
+    printf 'personal\n' > "$HOME/.personal"
+    printf 'updated\n' > "$remote/home/dot-shared"
+    git -C "$remote" commit -qam update || exit 1
+    (main --ref main --yes --langs zig) || exit 1
+    test "$(cat "$HOME/.shared")" = updated || exit 1
+    test "$(cat "$HOME/.personal")" = personal || exit 1
+    test "$(cat "$HOME/.prompt")" = pure || exit 1
+    test "$(cat "$HOME/.config/zsh/kaisian-prompt.zsh")" = KAISIAN_PROMPT_MULTILINE=true || exit 1
+    grep -q SauceCodePro "$HOME/.config/ghostty/kaisian.conf" || exit 1
+    test "$(cat "$HOME/.config/mise/conf.d/kaisian.toml")" = "$(printf '[tools]\npython = "latest"\nnode = "latest"\nzig = "latest"')" || exit 1
+    assert_not_exists "$HOME/.local/state/kaisian/backups" || exit 1
+    (main --ref main --yes --prompt prompt-default --font system) || exit 1
+    test "$(cat "$HOME/.prompt")" = default || exit 1
+    test "$(cat "$HOME/.personal")" = personal || exit 1
+    assert_not_exists "$HOME/.config/ghostty/kaisian.conf" || exit 1
+  )
+}
+
 prompt_preferences_cli_and_partial_update_case() {
   (
     export KAISIAN_TESTING=1
@@ -7577,6 +7653,7 @@ run_case 'cli --agents selection, trimming, deduplication, and validation' agent
 run_case '--agents --dry-run and --stow-only behavior' agents_dry_run_and_stow_only_case
 run_case 'only Codex gets non-interactive installation with --yes' agents_codex_noninteractive_case
 run_case '--agents downloader failure, partial download non-execution, and step abort' agents_failure_handling_and_partial_download_case
+run_case 'incremental update keeps active theme, local files, preferences and runtimes until explicitly changed' incremental_update_case
 run_case 'prompt preferences CLI flags, no-flag preservation, partial updates, --stow-only, --dry-run, and XDG_CONFIG_HOME' prompt_preferences_cli_and_partial_update_case
 run_case 'prompt preferences output path hazards and selected stow target collisions' prompt_preferences_output_path_hazards_case
 run_case 'optional Windows nerd_font metadata is validated by the common planner' font_nerd_font_manifest_case

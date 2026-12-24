@@ -174,6 +174,18 @@ if test "$MODE" = quick; then
       contains "$(cat "$brewfile")" 'brew "safe-formula"' || exit 1
       case "$(cat "$brewfile")" in *'cask "'*|*'mac/terminal'*|*'feature-cask'*) exit 1 ;; esac
 
+      ln -s "$FIXTURE_REPO/prompt-pure/dot-prompt" "$HOME/.prompt" || exit 1
+      SELECTION_MODE=none
+      plan_manifest "$FIXTURE_REPO/.kaisian.json" "$FIXTURE_REPO" || exit 1
+      build_package_map && select_installed_groups && validate_typed_tree || exit 1
+      test "$(cat "$SANDBOX/selected.txt")" = prompt-pure || exit 1
+      for langs in python,node python zig ''; do
+        SELECTED_LANGS="$langs"
+        generate_install_inputs && install_languages || exit 1
+      done
+      test "$(cat "$HOME/.config/mise/conf.d/kaisian.toml")" = \
+        "$(printf '[tools]\npython = "latest"\nnode = "latest"\nzig = "latest"')" || exit 1
+
       write_prompt_preferences || exit 1
       test "$(cat "$test_home/.config/zsh/kaisian-prompt.zsh")" = \
         "$(printf 'KAISIAN_PROMPT_MULTILINE=true\nKAISIAN_PROMPT_SHOW_TIME=false')" || exit 1
@@ -335,7 +347,10 @@ ubuntu_rejects_macos_only_selections() {
 
 rerun_skips_apt_and_chsh() {
   out=$(as_ubuntu_user --yes --repo kaisian-tests/wsl-dotfiles --ref wsl-fixture \
-    --prompt prompt-pure --langs python 2>&1) || { printf '%s\n' "$out" >&2; return 1; }
+    --langs node 2>&1) || { printf '%s\n' "$out" >&2; return 1; }
+  test "$(cat /home/tai/.prompt)" = '# pure prompt' || return 1
+  test "$(cat /home/tai/.config/mise/conf.d/kaisian.toml)" = \
+    "$(printf '[tools]\npython = "latest"\nnode = "latest"')" || return 1
   case "$out" in
     *'Installing missing tools'*|*'Default login shell'*) printf 'rerun repeated bootstrap:\n%s\n' "$out" >&2; return 1 ;;
   esac

@@ -37,6 +37,7 @@ SELECTED_FEATURES=''
 SELECTED_MULTILINE=''
 SELECTED_SHOW_TIME=''
 STOW_ONLY=0
+UPDATING=0
 MISE_TOOLS=''
 RUN_TIMESTAMP=''
 MAPPING_FILE=''
@@ -292,6 +293,44 @@ build_package_map() {
   return 0
 }
 
+# Infer the installed groups from Stow links, including installs predating
+# incremental updates. A checkout alone may be the result of a dry run.
+select_installed_groups() {
+  local typ pkg src target folded dst active='' conflicts='' selected=''
+  while IFS='	' read -r typ pkg src target folded; do
+    test "$typ" = file || continue
+    dst="$PHYSICAL_HOME/$target"
+    if test -L "$dst" && test "$dst" -ef "$CHECKOUT_DIR/$pkg/$src"; then
+      case " $active " in *" $pkg "*) ;; *) active="$active $pkg" ;; esac
+    elif test -e "$dst" || test -L "$dst"; then
+      conflicts="$conflicts $pkg"
+    fi
+  done < "$MAPPING_FILE"
+  test -n "$active" || return 0
+  UPDATING=1
+  case "$SELECTION_MODE" in
+    prompt)
+      # The planner already validated the theme. Don't add unrelated default
+      # groups to a custom installation just to switch the prompt.
+      printf '%s\n' "$SELECTION_VALUE" > "$SANDBOX/selected.txt" || die invalid_targets
+      ;;
+    none)
+      # Stow operates on whole packages. Existing links still follow the Git
+      # update; don't take back a file the user replaced with a personal copy.
+      for pkg in $active; do
+        case " $conflicts " in
+          *" $pkg "*) printf '%s\n' "$(message keep_local_group "$pkg")" >&2 ;;
+          *) selected="$selected $pkg" ;;
+        esac
+      done
+      : > "$SANDBOX/selected.txt" || die invalid_targets
+      for pkg in $selected; do
+        printf '%s\n' "$pkg" >> "$SANDBOX/selected.txt" || die invalid_targets
+      done
+      ;;
+  esac
+}
+
 validate_typed_tree() {
   test -f "$MAPPING_FILE" || return 1
   rows="$SANDBOX/typed-tree-$$"
@@ -317,7 +356,7 @@ validate_typed_tree() {
     test "$folded" = "$expected_folded" || { /bin/rm -f "$rows"; return 1; }
     # Only selected packages compete for a target: unselected groups (say, the
     # other prompt-* layouts) may map the same file without conflict.
-    if test -n "$selected_pkgs"; then
+    if test -n "$selected_pkgs" || test "$UPDATING" -eq 1; then
       case " $selected_pkgs " in
         *" $pkg "*) ;;
         *) continue ;;
@@ -337,7 +376,7 @@ validate_typed_tree() {
       return 1
     }
   done < "$MAPPING_FILE"
-  test -s "$rows"
+  test -s "$rows" || { test "$UPDATING" -eq 1 && test -z "$selected_pkgs"; }
   result=$?
   /bin/rm -f "$rows"
   return "$result"
@@ -821,6 +860,9 @@ preflight_targets() {
           return 1
         fi
 
+        if test -f "$dst" && test ! -L "$dst" && /usr/bin/cmp -s "$CHECKOUT_DIR/$c_from" "$dst"; then
+          continue
+        fi
         backup="$BACKUP_ROOT/files/$c_to"
 
         bk_ancestor_check="$backup"
@@ -1262,7 +1304,7 @@ usage() {
   printf '%s\n' \
 'setup.sh [OPTIONS]
 
-Selection, exactly zero or one (none: the default profile from the manifest):
+Selection, exactly zero or one (none: keep linked groups, otherwise use the default profile):
   --prompt NAME
   --profile NAME
   --groups GROUPS
@@ -1270,7 +1312,7 @@ Selection, exactly zero or one (none: the default profile from the manifest):
   --all
 
 Customization (optional):
-  --font CASK
+  --font CASK|system
   --multiline true|false
   --show-time true|false
   --brew PKG[,PKG...]
@@ -1494,6 +1536,8 @@ message_en() {
     bootstrap_dry_run) printf 'Would bootstrap: %s' "${1-}" ;;
     ubuntu_root_unsupported) printf 'Run kaisian as your regular Ubuntu user, not root.' ;;
     ubuntu_font_unsupported) printf '%s' '--font is not supported on Ubuntu.' ;;
+    keep_local_group) printf "Keeping local files; skipping new links for group '%s'." "${1-}" ;;
+    mise_merge_failed) printf "Cannot safely add tools to %s. Keep a flat [tools] table in this file." "${1-}" ;;
     ubuntu_cask_unsupported) printf "Homebrew cask '%s' is macOS-only and cannot be installed on Ubuntu." "${1-}" ;;
     ubuntu_cask_skipped) printf "Skipping macOS-only cask '%s' on Ubuntu." "${1-}" ;;
     ubuntu_feature_unsupported) printf "Feature '%s' is macOS-only and cannot be selected on Ubuntu." "${1-}" ;;
@@ -1684,6 +1728,8 @@ message_zh_tw() {
     bootstrap_dry_run) printf '將會引導安裝：%s' "${1-}" ;;
     ubuntu_root_unsupported) printf '請以一般 Ubuntu 使用者執行 kaisian，不要使用 root。' ;;
     ubuntu_font_unsupported) printf '%s' 'Ubuntu 不支援 --font。' ;;
+    keep_local_group) printf '保留個人檔案，略過群組「%s」的新連結。' "${1-}" ;;
+    mise_merge_failed) printf '無法安全地將工具加入 %s，請在此檔案使用單層 [tools] 表格。' "${1-}" ;;
     ubuntu_cask_unsupported) printf 'Homebrew cask「%s」僅適用於 macOS，無法在 Ubuntu 安裝。' "${1-}" ;;
     ubuntu_cask_skipped) printf '在 Ubuntu 略過僅適用於 macOS 的 cask「%s」。' "${1-}" ;;
     ubuntu_feature_unsupported) printf '功能「%s」僅適用於 macOS，無法在 Ubuntu 選取。' "${1-}" ;;
@@ -2613,6 +2659,7 @@ bootstrap_ubuntu_packages() {
 # files. macOS already defaults to zsh and is left alone.
 set_default_shell() {
   test "$PLATFORM" = 'ubuntu' || return 0
+  test "$UPDATING" -eq 0 || return 0
   zsh_path='/usr/bin/zsh'
   user_name=$(/usr/bin/id -un 2>/dev/null) || die bootstrap_failed 'cannot determine the current user'
   current_shell=$(/usr/bin/getent passwd "$user_name" 2>/dev/null) || current_shell=''
@@ -4284,7 +4331,7 @@ resolve_custom_brew() {
 }
 
 validate_custom_selections() {
-  if test -n "$SELECTED_FONT"; then
+  if test -n "$SELECTED_FONT" && test "$SELECTED_FONT" != system; then
     found_font=0
     if test -f "$SANDBOX/fonts.tsv"; then
       while IFS='	' read -r fcask ffamily || test -n "$fcask"; do
@@ -4407,6 +4454,18 @@ stow_selected_packages() {
 
 write_font_override() {
   test -n "$SELECTED_FONT" || return 0
+  local ghostty_dir="$PHYSICAL_HOME/.config/ghostty"
+  local font_conf="$ghostty_dir/kaisian.conf"
+  physical_parent_safe "$font_conf" || die invalid_targets "$font_conf"
+  if test "$SELECTED_FONT" = system; then
+    test -e "$font_conf" || test -L "$font_conf" || return 0
+    if test "$DRY_RUN" -eq 1; then
+      printf 'Would remove font override %s\n' "$font_conf"
+    else
+      /bin/rm -f -- "$font_conf" || die invalid_targets "$font_conf"
+    fi
+    return 0
+  fi
 
   font_family=''
   if test -f "$SANDBOX/fonts.tsv"; then
@@ -4424,10 +4483,8 @@ write_font_override() {
     return 0
   fi
 
-  ghostty_dir="$PHYSICAL_HOME/.config/ghostty"
   /bin/mkdir -p "$ghostty_dir" 2>/dev/null || die invalid_targets "failed to create $ghostty_dir"
-  font_conf="$ghostty_dir/kaisian.conf"
-  /bin/rm -f "$font_conf" 2>/dev/null || true
+  /bin/rm -f "$font_conf" || die invalid_targets "$font_conf"
   # Ghostty loads config-file includes after the main file and appends font-family
   # as a fallback; an empty value resets the list so the chosen font becomes primary.
   ( umask 022 && printf 'font-family = ""\nfont-family = "%s"\n' "$font_family" > "$font_conf" ) || die invalid_targets "failed to write $font_conf"
@@ -4585,7 +4642,9 @@ apply_feature_copies() {
         if test -L "$dst_file"; then
           /bin/rm -f "$dst_file" 2>/dev/null || true
         fi
-        /bin/cp -f "$src_file" "$dst_file" 2>/dev/null || die copy_failed "$fc_to" "failed to copy file"
+        if ! /usr/bin/cmp -s "$src_file" "$dst_file"; then
+          /bin/cp -f "$src_file" "$dst_file" 2>/dev/null || die copy_failed "$fc_to" "failed to copy file"
+        fi
         test -f "$dst_file" && test ! -L "$dst_file" || die copy_failed "$fc_to" "destination is not a regular file"
         case "$fc_to" in
           .config/karabiner/*|.config/karabiner)
@@ -4717,7 +4776,7 @@ generate_install_inputs() {
   : > "$brewfile_path"
   seen_emitted_brew=''
   # Font cask if selected
-  if test -n "$SELECTED_FONT"; then
+  if test -n "$SELECTED_FONT" && test "$SELECTED_FONT" != system; then
     printf 'cask "%s"\n' "$SELECTED_FONT" >> "$brewfile_path"
     seen_emitted_brew="$SELECTED_FONT"
   fi
@@ -4915,7 +4974,10 @@ generate_install_inputs() {
             *" $trimmed "*) ;;
             *)
               seen_mise_tools="$seen_mise_tools $trimmed"
-              printf '%s = "latest"\n' "$trimmed" >> "$mise_config_path"
+              case "$trimmed" in
+                *[!a-z0-9_-]*) printf '"%s" = "latest"\n' "$trimmed" ;;
+                *) printf '%s = "latest"\n' "$trimmed" ;;
+              esac >> "$mise_config_path"
               ;;
           esac
         fi
@@ -4942,6 +5004,42 @@ install_packages() {
   "$BREW_EXEC" bundle --file="$brewfile_path" || die brew_bundle_failed "$?"
 }
 
+# Merge only the flat [tools] format kaisian generates. Keep user pins and
+# comments verbatim; never guess at nested tables or multiline TOML values.
+merge_mise_tools() {
+  local conf=$1 additions=$2 tmp new
+  test ! -L "$conf" || die invalid_targets "$conf"
+  if test -e "$conf"; then
+    test -f "$conf" && test -r "$conf" || die invalid_targets "$conf"
+  fi
+  if test -s "$conf"; then
+    new=$(LC_ALL=C /usr/bin/awk '
+      NR == FNR {
+        if (/^[[:space:]]*(#|$)/) next
+        if (/^[[:space:]]*\[tools\][[:space:]]*(#.*)?$/ && !tools) { tools = 1; next }
+        if (!tools || !/^[[:space:]]*([a-zA-Z0-9_-]+|"[a-zA-Z0-9_.@+-]+"|\047[a-zA-Z0-9_.@+-]+\047)[[:space:]]*=[[:space:]]*("[^"]*"|\047[^\047]*\047)[[:space:]]*(#.*)?$/) exit 1
+        key = $0
+        sub(/=.*/, "", key)
+        gsub(/[[:space:]"\047]/, "", key)
+        seen[key] = 1
+        next
+      }
+      FNR == 1 { if (!tools) print; next }
+      { key = $1; gsub(/"/, "", key); if (!(key in seen)) print }
+    ' "$conf" "$additions") || die mise_merge_failed "$conf"
+    test -n "$new" || return 0
+  fi
+  tmp=$(/usr/bin/mktemp "${conf}.XXXXXXXX") || die invalid_targets "$conf"
+  if test -n "${new-}"; then
+    /usr/bin/awk '1' "$conf" > "$tmp" && printf '%s\n' "$new" >> "$tmp"
+  else
+    /bin/cp "$additions" "$tmp"
+  fi && /bin/mv -f "$tmp" "$conf" || {
+    /bin/rm -f -- "$tmp"
+    die invalid_targets "$conf"
+  }
+}
+
 install_languages() {
   test "$STOW_ONLY" -eq 0 || return 0
 
@@ -4950,8 +5048,8 @@ install_languages() {
   mise_conf="$mise_conf_dir/kaisian.toml"
 
   if test "$DRY_RUN" -eq 1; then
-    printf 'Would install %s\n' "$mise_conf"
     if test -n "$SELECTED_LANGS"; then
+      printf 'Would install missing tool entries in %s\n' "$mise_conf"
       printf 'Would run mise install for selected languages: %s\n' "$SELECTED_LANGS"
     fi
     return 0
@@ -4971,25 +5069,22 @@ install_languages() {
   # MISE_TOOLS is a space-separated list of validated, deduplicated tool names.
   # shellcheck disable=SC2086
   set -- $MISE_TOOLS
-  if test "$#" -gt 0; then
-    nl=$(printf '\n.')
-    nl=${nl%.}
-    registry="$nl$("$MISE_EXEC" registry 2>/dev/null | /usr/bin/awk 'NF {print $1}')$nl"
-    unknown_tools=''
-    for tool in "$@"; do
-      case "$registry" in
-        *"$nl$tool$nl"*) ;;
-        *) unknown_tools="$unknown_tools $tool" ;;
-      esac
-    done
-    test -z "$unknown_tools" || die unknown_mise_tools "${unknown_tools# }"
-  fi
-
-  /bin/mkdir -p "$mise_conf_dir" 2>/dev/null || die invalid_targets "failed to create $mise_conf_dir"
-  /bin/cp "$mise_config_path" "$mise_conf" || die invalid_targets "failed to write $mise_conf"
-  /bin/chmod 644 "$mise_conf" 2>/dev/null || true
-
   test "$#" -gt 0 || return 0
+  nl=$(printf '\n.')
+  nl=${nl%.}
+  registry="$nl$("$MISE_EXEC" registry 2>/dev/null | /usr/bin/awk 'NF {print $1}')$nl"
+  unknown_tools=''
+  for tool in "$@"; do
+    case "$registry" in
+      *"$nl$tool$nl"*) ;;
+      *) unknown_tools="$unknown_tools $tool" ;;
+    esac
+  done
+  test -z "$unknown_tools" || die unknown_mise_tools "${unknown_tools# }"
+
+  physical_parent_safe "$mise_conf" || die invalid_targets "$mise_conf"
+  /bin/mkdir -p "$mise_conf_dir" 2>/dev/null || die invalid_targets "failed to create $mise_conf_dir"
+  merge_mise_tools "$mise_conf" "$mise_config_path"
   "$MISE_EXEC" install "$@" || die mise_install_failed "$?"
 }
 
@@ -5234,6 +5329,7 @@ main() {
   plan_manifest "$CHECKOUT_DIR/.kaisian.json" "$CHECKOUT_DIR"
   validate_custom_selections
   build_package_map || die invalid_package_tree
+  select_installed_groups
   validate_typed_tree || die invalid_package_tree
   preflight_targets || die invalid_targets
   confirm_conflicts || exit 1
